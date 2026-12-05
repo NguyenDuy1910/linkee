@@ -19,7 +19,7 @@ import { MAX_CAPTION_LENGTH, MAX_MEDIA, PROVIDER_LABELS, PUBLIC_MEDIA_URL_MESSAG
  *   ordered PostMedia). Files arrive through `POST /api/media`; the draft references them by id.
  * - Publish turns that draft into a SUBMITTED post with one PostTarget per destination and queues one
  *   `post.publishTarget` job per target (lib/publishing.ts runs them in the worker).
- * - `source INSTAGRAM` posts (created by comment ingest) show in the list with their Instagram cover.
+ * - `source INSTAGRAM` posts (made outside Linkee, pulled in by syncs and comments) show in the list with their Instagram cover.
  *
  * Target statuses: FAILED = Meta said no (retry). UNCONFIRMED = the request may have gone through but
  * we couldn't confirm it (see lib/publishing.ts); the creator checks their profile and answers with

@@ -10,7 +10,7 @@ import type { Category, Convo, ConvoEvent, Result, SentBy } from "@/lib/data/typ
 import { db } from "@/lib/db";
 import { isAiConfigured } from "@/lib/env";
 import { Prisma, type ReplySource, type SocialAccount } from "@/lib/generated/prisma/client";
-import { fetchRecentComments, isOwnComment, sendDm as deliverDm, sendReply, type MediaComments, type SendResult } from "@/lib/instagram-comments";
+import { fetchRecentPosts, isOwnComment, sendDm as deliverDm, sendReply, type MediaComments, type SendResult } from "@/lib/instagram-comments";
 import { enqueueJob, PermanentJobError, type JobHandler } from "@/lib/jobs";
 import { entitlements } from "@/lib/plans";
 import { getMedia, type InstagramApiComment, type InstagramMedia } from "@/lib/social/instagram";
@@ -353,12 +353,68 @@ export async function ingestInstagramComment(event: IncomingComment): Promise<vo
   if (account) await ingest(account, event, null);
 }
 
+type Tx = Prisma.TransactionClient;
+
+/** Serializes work on one Instagram post so it is never created twice (webhook and sync race). */
+const lockMedia = (tx: Tx, mediaId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ig-media:${mediaId}`}::text))`;
+
 /**
- * Finds or creates the post (an Instagram post not published from Linkee becomes a `source INSTAGRAM`
- * post) and the person's conversation, stores the comment, and when it's the person's newest word
- * reopens the conversation (Waiting, unread, old drafts cleared) and starts the follow-ups:
- * category (rules now, AI in the background), then a matching automation, else Auto-reply.
- * Returns whether a new comment was stored.
+ * The Linkee post for an Instagram post: the one published from Linkee or seen before, else a new
+ * `source INSTAGRAM` post. Call under `lockMedia`. `fallbackAt` dates it when `media` is unknown.
+ */
+async function ensurePost(
+  tx: Tx,
+  account: SocialAccount,
+  mediaId: string,
+  media: InstagramMedia | null,
+  fallbackAt: Date,
+): Promise<{ id: string; caption: string; created: boolean }> {
+  const target = await tx.postTarget.findFirst({
+    where: { socialAccountId: account.id, remotePostId: mediaId },
+    select: { postId: true, post: { select: { caption: true } } },
+  });
+  if (target) return { id: target.postId, caption: target.post.caption, created: false };
+  const published = media?.timestamp ? new Date(media.timestamp) : fallbackAt;
+  const post = await tx.post.create({
+    data: {
+      userId: account.userId,
+      source: "INSTAGRAM",
+      status: "SUBMITTED",
+      caption: media?.caption ?? "",
+      remoteThumbnailUrl: media?.thumbnailUrl ?? null,
+      submittedAt: published,
+      createdAt: published,
+      targets: {
+        create: {
+          socialAccountId: account.id,
+          provider: "INSTAGRAM",
+          accountName: account.username ?? account.displayName,
+          status: "PUBLISHED",
+          remotePostId: mediaId,
+          remoteUrl: media?.permalink ?? null,
+          publishedAt: published,
+        },
+      },
+    },
+    select: { id: true, caption: true },
+  });
+  return { ...post, created: true };
+}
+
+/** A post found by a sync shows in Comments and Automations even before anyone comments. */
+async function importPost(account: SocialAccount, media: InstagramMedia): Promise<void> {
+  const { created } = await db.$transaction(async (tx) => {
+    await lockMedia(tx, media.id);
+    return ensurePost(tx, account, media.id, media, new Date());
+  });
+  if (!created) await refreshPost(account, media);
+}
+
+/**
+ * Finds or creates the post (`ensurePost`) and the person's conversation, stores the comment, and
+ * when it's the person's newest word reopens the conversation (Waiting, unread, old drafts cleared)
+ * and starts the follow-ups: category (rules now, AI in the background), then a matching
+ * automation, else Auto-reply. Returns whether a new comment was stored.
  */
 async function ingest(account: SocialAccount, ev: IncomingComment, media: InstagramMedia | null): Promise<boolean> {
   if (isOwnComment(account, { igId: ev.fromId, username: ev.fromUsername })) return false;
@@ -369,49 +425,10 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
   const ruled = classify(text);
 
   const stored = await db.$transaction(async (tx) => {
-    // Serialize per media so two comments on a brand-new post don't create it twice.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ig-media:${ev.mediaId}`}::text))`;
+    await lockMedia(tx, ev.mediaId);
     if (await tx.instagramComment.findUnique({ where: { igCommentId: ev.commentId }, select: { id: true } })) return null;
 
-    let postId: string;
-    let caption: string;
-    let createdPost = false;
-    const target = await tx.postTarget.findFirst({
-      where: { socialAccountId: account.id, remotePostId: ev.mediaId },
-      select: { postId: true, post: { select: { caption: true } } },
-    });
-    if (target) {
-      postId = target.postId;
-      caption = target.post.caption;
-    } else {
-      const published = media?.timestamp ? new Date(media.timestamp) : at;
-      const post = await tx.post.create({
-        data: {
-          userId: account.userId,
-          source: "INSTAGRAM",
-          status: "SUBMITTED",
-          caption: media?.caption ?? "",
-          remoteThumbnailUrl: media?.thumbnailUrl ?? null,
-          submittedAt: published,
-          createdAt: published,
-          targets: {
-            create: {
-              socialAccountId: account.id,
-              provider: "INSTAGRAM",
-              accountName: account.username ?? account.displayName,
-              status: "PUBLISHED",
-              remotePostId: ev.mediaId,
-              remoteUrl: media?.permalink ?? null,
-              publishedAt: published,
-            },
-          },
-        },
-        select: { id: true, caption: true },
-      });
-      postId = post.id;
-      caption = post.caption;
-      createdPost = true;
-    }
+    const { id: postId, caption, created: createdPost } = await ensurePost(tx, account, ev.mediaId, media, at);
 
     const existing = await tx.conversation.findUnique({
       where: { postId_personKey: { postId, personKey } },
@@ -566,11 +583,11 @@ async function refreshPost(account: SocialAccount, media: InstagramMedia): Promi
 
 type SyncOutcome = { ok: true; count: number; newest: { postId: string; caption: string } | null } | { ok: false; error: string; transient: boolean };
 
-/** Pulls the latest posts and their comments into Comments. */
+/** Pulls the latest posts (with or without comments) and the comments on the newest ones into Comments. */
 async function syncAccount(account: SocialAccount): Promise<SyncOutcome> {
   let pulled: MediaComments[];
   try {
-    pulled = await fetchRecentComments(account);
+    pulled = await fetchRecentPosts(account);
   } catch (err) {
     const needsReconnect = await noteProviderError(account.id, err);
     if (needsReconnect || err instanceof ReconnectRequiredError) return { ok: false, error: "Reconnect Instagram to check for new comments.", transient: false };
@@ -583,7 +600,7 @@ async function syncAccount(account: SocialAccount): Promise<SyncOutcome> {
   let count = 0;
   let newest: { at: Date; commentId: string } | null = null;
   for (const { media, comments } of pulled) {
-    if (comments.length) await refreshPost(account, media);
+    await importPost(account, media);
     for (const c of comments) {
       if (isOwnComment(account, { igId: c.fromId, username: c.username })) {
         await recordOwnReply(account, c);
