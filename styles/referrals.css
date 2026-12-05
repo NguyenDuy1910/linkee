@@ -1,0 +1,8 @@
+/* referrals — owner: Workspace. Ported from ux_preview/styles/app.css. */
+.lk-referrals__sub { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+.lk-referrals__link { display: flex; align-items: center; gap: 8px; }
+.lk-referrals__link > *:first-child { flex: 1; min-width: 0; }
+.lk-referrals__person { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 560px) {
+  .lk-reftable thead th:nth-child(2), .lk-reftable td:nth-child(2) { display: none; }
+}

@@ -9,7 +9,8 @@ import { pipeline } from "node:stream/promises";
 import sharp from "sharp";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import type { MediaAsset, MediaKind, Plan } from "@/lib/generated/prisma/client";
+import { Prisma, type MediaAsset, type Plan } from "@/lib/generated/prisma/client";
+import type { MediaItem } from "@/lib/data/types";
 
 /**
  * Uploaded media lives on a local disk volume (MEDIA_DIR) with metadata in Postgres.
@@ -37,16 +38,6 @@ export class MediaError extends Error {
   }
 }
 
-export interface MediaDTO {
-  id: string;
-  kind: MediaKind;
-  url: string;
-  mimeType: string;
-  sizeBytes: number;
-  width: number | null;
-  height: number | null;
-}
-
 export function mediaRoot(): string {
   return path.resolve(env().MEDIA_DIR);
 }
@@ -56,15 +47,16 @@ export function publicMediaUrl(storageKey: string): string {
   return `${env().APP_URL}/media/${storageKey}`;
 }
 
-export function toMediaDTO(asset: MediaAsset): MediaDTO {
+/** Domain shape the UI uses. Videos have no stored dimensions (0 = unknown). */
+export function toMediaItem(asset: MediaAsset): MediaItem {
   return {
     id: asset.id,
     kind: asset.kind,
     url: `/media/${asset.storageKey}`,
-    mimeType: asset.mimeType,
+    name: asset.originalName ?? "",
+    width: asset.width ?? 0,
+    height: asset.height ?? 0,
     sizeBytes: asset.sizeBytes,
-    width: asset.width,
-    height: asset.height,
   };
 }
 
@@ -188,7 +180,11 @@ export async function deleteMediaAsset(asset: Pick<MediaAsset, "id" | "storageKe
   await rm(filePathFor(asset.storageKey), { force: true });
 }
 
-/** Job handler: removes uploads not attached to any post or bio avatar after 24 hours. */
+/**
+ * Job handler: removes uploads older than 24 hours that nothing references — not a post
+ * (PostMedia), not a live bio avatar (BioPage.avatarMediaId), and not the avatar of an
+ * unpublished My Page draft (BioPage.draft.avatarUrl = "/media/<key>").
+ */
 export async function handleMediaCleanup(): Promise<void> {
   const orphans = await db.mediaAsset.findMany({
     where: {
@@ -199,8 +195,22 @@ export async function handleMediaCleanup(): Promise<void> {
     select: { id: true, storageKey: true },
     take: 500,
   });
-  for (const asset of orphans) await deleteMediaAsset(asset);
-  if (orphans.length) console.info(`[media] removed ${orphans.length} orphaned uploads`);
+  if (!orphans.length) return;
+
+  const drafts = await db.bioPage.findMany({ where: { draft: { not: Prisma.DbNull } }, select: { draft: true } });
+  const draftKeys = new Set<string>();
+  for (const { draft } of drafts) {
+    const url = draft && typeof draft === "object" && !Array.isArray(draft) && "avatarUrl" in draft ? draft.avatarUrl : null;
+    if (typeof url === "string" && url.startsWith("/media/")) draftKeys.add(url.slice("/media/".length));
+  }
+
+  let removed = 0;
+  for (const asset of orphans) {
+    if (draftKeys.has(asset.storageKey)) continue;
+    await deleteMediaAsset(asset);
+    removed++;
+  }
+  if (removed) console.info(`[media] removed ${removed} orphaned uploads`);
 }
 
 export async function fileSize(storageKey: string): Promise<number> {

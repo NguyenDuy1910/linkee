@@ -4,22 +4,20 @@ import { env } from "@/lib/env";
 import { MetaApiError, metaRequest } from "@/lib/social/meta";
 
 /**
- * Instagram API with Instagram Login (graph.instagram.com, Instagram user tokens).
- * Professional (Business / Creator) accounts only. Tokens are never logged.
+ * Instagram API with Unified Login (Facebook Login for Business with the INSTAGRAM_CONFIG_ID
+ * configuration, graph.facebook.com). The dialog issues a Business Integration System User access
+ * token for the Instagram professional accounts the person picked; with our configuration it never
+ * expires. `/me` is that system user, so every call names the Instagram account ID.
+ * Tokens are never logged.
  */
 
-export const INSTAGRAM_SCOPES = [
-  "instagram_business_basic",
-  "instagram_business_manage_comments",
-  "instagram_business_content_publish",
-] as const;
-
-export const COMMENTS_SCOPE = "instagram_business_manage_comments";
+/** Permissions come from the Unified Login configuration; the dialog takes no `scope`. */
+export const COMMENTS_SCOPE = "instagram_manage_comments";
 
 export const PROFESSIONAL_ACCOUNT_HELP_URL = "https://help.instagram.com/502981923235522";
 
 function graph(path: string): string {
-  return `https://graph.instagram.com/${env().META_GRAPH_VERSION}${path}`;
+  return `https://graph.facebook.com/${env().META_GRAPH_VERSION}${path}`;
 }
 
 export function instagramRedirectUri(): string {
@@ -27,56 +25,72 @@ export function instagramRedirectUri(): string {
 }
 
 export function instagramAuthorizeUrl(state: string): string {
-  const url = new URL("https://www.instagram.com/oauth/authorize");
-  url.searchParams.set("client_id", env().INSTAGRAM_APP_ID ?? "");
+  const e = env();
+  const url = new URL(`https://www.facebook.com/${e.META_GRAPH_VERSION}/dialog/oauth`);
+  url.searchParams.set("client_id", e.META_APP_ID ?? "");
+  url.searchParams.set("config_id", e.INSTAGRAM_CONFIG_ID ?? "");
   url.searchParams.set("redirect_uri", instagramRedirectUri());
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", INSTAGRAM_SCOPES.join(","));
+  url.searchParams.set("override_default_response_type", "true");
+  // Without it, anyone already logged in to Facebook in that browser goes straight on as that
+  // account and never sees "Log in with Instagram".
+  url.searchParams.set("prompt", "login");
   url.searchParams.set("state", state);
   return url.toString();
 }
 
-const permissions = z
-  .union([z.string(), z.array(z.string())])
-  .optional()
-  .transform((p) =>
-    (Array.isArray(p) ? p : (p ?? "").split(","))
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
+/** Graph IDs are strings, but tolerate numeric IDs. */
+const idField = z.union([z.string().min(1), z.number().transform(String)]);
 
-const shortTokenSchema = z.object({ access_token: z.string().min(1), permissions });
-const shortTokenResponse = z.union([
-  z.object({ data: z.array(shortTokenSchema).min(1) }).transform((r) => r.data[0]),
-  shortTokenSchema,
-]);
-
-/** Exchanges the OAuth `code` for a short-lived (1 hour) Instagram user token. */
-export async function exchangeCodeForToken(code: string): Promise<{ accessToken: string; permissions: string[] }> {
+/** Exchanges the OAuth `code` for the system user access token (no long-lived exchange step). */
+export async function exchangeCodeForToken(code: string): Promise<string> {
   const e = env();
-  const res = await metaRequest<unknown>("https://api.instagram.com/oauth/access_token", {
-    method: "POST",
-    params: {
-      client_id: e.INSTAGRAM_APP_ID,
-      client_secret: e.INSTAGRAM_APP_SECRET,
-      grant_type: "authorization_code",
-      redirect_uri: instagramRedirectUri(),
-      code: code.replace(/#_$/, ""),
-    },
+  const res = await metaRequest<{ access_token?: unknown }>(graph("/oauth/access_token"), {
+    params: { client_id: e.META_APP_ID, client_secret: e.META_APP_SECRET, redirect_uri: instagramRedirectUri(), code },
+    // A code works once; a retried exchange would fail with "code has been used".
+    retries: 0,
   });
-  const parsed = shortTokenResponse.safeParse(res);
-  if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected token response", 502);
-  return { accessToken: parsed.data.access_token, permissions: parsed.data.permissions };
+  if (typeof res.access_token !== "string" || !res.access_token) throw new MetaApiError("Meta returned an unexpected token response", 502);
+  return res.access_token;
 }
 
-/** Short-lived → long-lived (60 days) token. */
-export async function exchangeForLongLivedToken(shortToken: string): Promise<{ accessToken: string; expiresAt: Date }> {
-  const res = await metaRequest<{ access_token?: string; expires_in?: number }>("https://graph.instagram.com/access_token", {
-    params: { grant_type: "ig_exchange_token", client_secret: env().INSTAGRAM_APP_SECRET, access_token: shortToken },
+const debugTokenSchema = z.object({
+  data: z.object({
+    scopes: z.array(z.string()).default([]),
+    /** Unix seconds; 0 = never expires. */
+    expires_at: z.number().optional(),
+  }),
+});
+
+/** Granted permissions and expiry of a token (`debug_token` with the app access token). `expiresAt` null = never. */
+export async function inspectToken(token: string): Promise<{ scopes: string[]; expiresAt: Date | null }> {
+  const e = env();
+  const res = await metaRequest<unknown>(graph("/debug_token"), {
+    params: { input_token: token, access_token: `${e.META_APP_ID}|${e.META_APP_SECRET}` },
   });
-  if (!res.access_token) throw new MetaApiError("Instagram did not return a long-lived token", 502);
-  const expiresIn = typeof res.expires_in === "number" && res.expires_in > 0 ? res.expires_in : 60 * 86_400;
-  return { accessToken: res.access_token, expiresAt: new Date(Date.now() + expiresIn * 1000) };
+  const parsed = debugTokenSchema.safeParse(res);
+  if (!parsed.success) throw new MetaApiError("Meta returned an unexpected token debug response", 502);
+  const { scopes, expires_at: expiresAt } = parsed.data.data;
+  return { scopes, expiresAt: expiresAt ? new Date(expiresAt * 1000) : null };
+}
+
+const assignedAccountsSchema = z.object({
+  data: z.array(z.object({ id: idField })),
+  paging: z.object({ next: z.string().optional() }).optional(),
+});
+
+/** IDs of the Instagram professional accounts the token was granted for (picked in the dialog). */
+export async function listAssignedInstagramAccounts(accessToken: string): Promise<string[]> {
+  const ids: string[] = [];
+  let next: string | undefined = graph("/me/assigned_instagram_accounts");
+  // Bounded pagination; nobody shares more than a few hundred accounts.
+  for (let i = 0; next && i < 5; i++) {
+    const parsed = assignedAccountsSchema.safeParse(await metaRequest<unknown>(next, { accessToken }));
+    if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected account list", 502);
+    for (const { id } of parsed.data.data) if (!ids.includes(id)) ids.push(id);
+    next = parsed.data.paging?.next;
+  }
+  return ids;
 }
 
 export interface InstagramProfile {
@@ -84,35 +98,30 @@ export interface InstagramProfile {
   userId: string;
   username: string;
   name: string | null;
-  /** BUSINESS | MEDIA_CREATOR */
-  accountType: string | null;
+  biography: string;
   profilePictureUrl: string | null;
 }
 
-const idField = z.union([z.string().min(1), z.number().transform(String)]);
-
 const profileSchema = z.object({
-  user_id: idField.optional(),
-  id: idField.optional(),
+  id: idField,
   username: z.string(),
   name: z.string().optional(),
-  account_type: z.string().optional(),
+  biography: z.string().optional(),
   profile_picture_url: z.string().optional(),
 });
 
-export async function fetchInstagramProfile(accessToken: string): Promise<InstagramProfile> {
-  const res = await metaRequest<unknown>(graph("/me"), {
+export async function fetchInstagramProfile(igUserId: string, accessToken: string): Promise<InstagramProfile> {
+  const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(igUserId)}`), {
     accessToken,
-    params: { fields: "user_id,username,name,account_type,profile_picture_url" },
+    params: { fields: "id,username,name,profile_picture_url,biography" },
   });
   const parsed = profileSchema.safeParse(res);
-  const userId = parsed.success ? (parsed.data.user_id ?? parsed.data.id) : undefined;
-  if (!parsed.success || !userId) throw new MetaApiError("Instagram returned an unexpected profile response", 502);
+  if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected profile response", 502);
   return {
-    userId,
+    userId: parsed.data.id,
     username: parsed.data.username,
     name: parsed.data.name?.trim() || null,
-    accountType: parsed.data.account_type ? parsed.data.account_type.toUpperCase() : null,
+    biography: parsed.data.biography ?? "",
     profilePictureUrl: parsed.data.profile_picture_url ?? null,
   };
 }
@@ -127,35 +136,45 @@ export interface InstagramMedia {
   timestamp: string | null;
 }
 
-const mediaListSchema = z.object({
-  data: z.array(
-    z.object({
-      id: idField,
-      caption: z.string().optional(),
-      media_type: z.string().optional(),
-      media_url: z.string().optional(),
-      thumbnail_url: z.string().optional(),
-      permalink: z.string().optional(),
-      timestamp: z.string().optional(),
-    }),
-  ),
+const MEDIA_FIELDS = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
+
+const mediaItemSchema = z.object({
+  id: idField,
+  caption: z.string().optional(),
+  media_type: z.string().optional(),
+  media_url: z.string().optional(),
+  thumbnail_url: z.string().optional(),
+  permalink: z.string().optional(),
+  timestamp: z.string().optional(),
 });
+
+function toMedia(m: z.infer<typeof mediaItemSchema>): InstagramMedia {
+  return {
+    id: m.id,
+    caption: m.caption ?? null,
+    mediaType: m.media_type ?? null,
+    thumbnailUrl: (m.media_type === "VIDEO" ? m.thumbnail_url : (m.media_url ?? m.thumbnail_url)) ?? null,
+    permalink: m.permalink ?? null,
+    timestamp: m.timestamp ?? null,
+  };
+}
 
 export async function listRecentMedia(igUserId: string, accessToken: string, limit = 10): Promise<InstagramMedia[]> {
   const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(igUserId)}/media`), {
     accessToken,
-    params: { fields: "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp", limit },
+    params: { fields: MEDIA_FIELDS, limit },
   });
-  const parsed = mediaListSchema.safeParse(res);
+  const parsed = z.object({ data: z.array(mediaItemSchema) }).safeParse(res);
   if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected media response", 502);
-  return parsed.data.data.map((m) => ({
-    id: m.id,
-    caption: m.caption ?? null,
-    mediaType: m.media_type ?? null,
-    thumbnailUrl: (m.media_type === "VIDEO" ? m.thumbnail_url : m.media_url ?? m.thumbnail_url) ?? null,
-    permalink: m.permalink ?? null,
-    timestamp: m.timestamp ?? null,
-  }));
+  return parsed.data.data.map(toMedia);
+}
+
+/** One media object (caption, cover image, permalink) — for posts first seen through a comment webhook. */
+export async function getMedia(mediaId: string, accessToken: string): Promise<InstagramMedia> {
+  const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(mediaId)}`), { accessToken, params: { fields: MEDIA_FIELDS } });
+  const parsed = mediaItemSchema.safeParse(res);
+  if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected media response", 502);
+  return toMedia(parsed.data);
 }
 
 export interface InstagramApiComment {
@@ -164,37 +183,42 @@ export interface InstagramApiComment {
   timestamp: string | null;
   username: string | null;
   fromId: string | null;
+  /** Set for replies inside a comment thread. */
   parentId: string | null;
 }
 
-const commentListSchema = z.object({
-  data: z.array(
-    z.object({
-      id: idField,
-      text: z.string().default(""),
-      timestamp: z.string().optional(),
-      username: z.string().optional(),
-      from: z.object({ id: idField.optional(), username: z.string().optional() }).optional(),
-      parent_id: idField.optional(),
-    }),
-  ),
+const apiComment = z.object({
+  id: idField,
+  text: z.string().default(""),
+  timestamp: z.string().optional(),
+  username: z.string().optional(),
+  from: z.object({ id: idField.optional(), username: z.string().optional() }).optional(),
+  parent_id: idField.optional(),
 });
 
+const commentListSchema = z.object({
+  data: z.array(apiComment.extend({ replies: z.object({ data: z.array(apiComment) }).optional() })),
+});
+
+const toComment = (c: z.infer<typeof apiComment>, parentId: string | null): InstagramApiComment => ({
+  id: c.id,
+  text: c.text,
+  timestamp: c.timestamp ?? null,
+  username: c.username ?? c.from?.username ?? null,
+  fromId: c.from?.id ?? null,
+  parentId: c.parent_id ?? parentId,
+});
+
+/** Top-level comments on a media object plus the replies in their threads (flattened, threads after their parent). */
 export async function listMediaComments(mediaId: string, accessToken: string, limit = 50): Promise<InstagramApiComment[]> {
+  const fields = "id,text,timestamp,username,from,parent_id";
   const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(mediaId)}/comments`), {
     accessToken,
-    params: { fields: "id,text,timestamp,username,from,parent_id", limit },
+    params: { fields: `${fields},replies{${fields}}`, limit },
   });
   const parsed = commentListSchema.safeParse(res);
   if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected comments response", 502);
-  return parsed.data.data.map((c) => ({
-    id: c.id,
-    text: c.text,
-    timestamp: c.timestamp ?? null,
-    username: c.username ?? c.from?.username ?? null,
-    fromId: c.from?.id ?? null,
-    parentId: c.parent_id ?? null,
-  }));
+  return parsed.data.data.flatMap((c) => [toComment(c, null), ...(c.replies?.data ?? []).map((r) => toComment(r, c.id))]);
 }
 
 /** Publishes a public reply. POST without retries: a retried POST could post twice. */
@@ -209,14 +233,55 @@ export async function replyToComment(commentId: string, message: string, accessT
   return { id: String(res.id) };
 }
 
+const sendMessageResponse = z.object({ recipient_id: idField, message_id: idField });
+
 /**
- * Subscribes the app to comment webhooks for this account. Requires a Live app with Advanced
- * Access for comments; failure is expected in development and reported as `false`.
+ * POST /<IG_ID>/messages. Graph accepts object parameters as JSON strings in a form body.
+ * No retries: a retried POST could deliver the message twice.
  */
-export async function subscribeToCommentWebhooks(accessToken: string): Promise<{ subscribed: boolean; error?: string }> {
+async function postMessage(igUserId: string, recipient: Record<string, string>, text: string, accessToken: string) {
+  const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(igUserId)}/messages`), {
+    method: "POST",
+    accessToken,
+    params: { recipient: JSON.stringify(recipient), message: JSON.stringify({ text }) },
+    retries: 0,
+  });
+  const parsed = sendMessageResponse.safeParse(res);
+  if (!parsed.success) throw new MetaApiError("Instagram did not confirm the message", 502);
+  return { recipientId: parsed.data.recipient_id, messageId: parsed.data.message_id };
+}
+
+/**
+ * Private Reply: one DM to the person who wrote `commentId`, within 7 days of the comment.
+ * Returns the person's Instagram-scoped ID (for later DMs) and the message ID.
+ */
+export async function sendPrivateReply(
+  igUserId: string,
+  commentId: string,
+  text: string,
+  accessToken: string,
+): Promise<{ recipientId: string; messageId: string }> {
+  return postMessage(igUserId, { comment_id: commentId }, text, accessToken);
+}
+
+/** A DM to someone who messaged the account within the last 24 hours (standard messaging window). */
+export async function sendDirectMessage(
+  igUserId: string,
+  recipientIgsid: string,
+  text: string,
+  accessToken: string,
+): Promise<{ recipientId: string; messageId: string }> {
+  return postMessage(igUserId, { id: recipientIgsid }, text, accessToken);
+}
+
+/**
+ * Subscribes the app to comment and message webhooks for this account. Requires a Live app with
+ * Advanced Access; failure is expected in development and reported as `false`.
+ */
+export async function subscribeToCommentWebhooks(igUserId: string, accessToken: string): Promise<{ subscribed: boolean; error?: string }> {
   try {
-    const url = new URL(graph("/me/subscribed_apps"));
-    url.searchParams.set("subscribed_fields", "comments");
+    const url = new URL(graph(`/${encodeURIComponent(igUserId)}/subscribed_apps`));
+    url.searchParams.set("subscribed_fields", "comments,messages");
     const res = await metaRequest<{ success?: boolean }>(url.toString(), { method: "POST", accessToken });
     return { subscribed: res.success === true };
   } catch (err) {

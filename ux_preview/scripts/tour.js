@@ -174,7 +174,7 @@
   }
   function onKey(e) {
     if (!P) return;
-    if (e.key === "Escape" && !document.querySelector(".modal__backdrop, .lk-pop")) { e.preventDefault(); stop(); }
+    if (e.key === "Escape" && e.isTrusted && !document.querySelector(".modal__backdrop, .lk-pop")) { e.preventDefault(); stop(); }
     if (e.key === "ArrowRight" && e.altKey && P.gate) { e.preventDefault(); P.gate.open(); }
   }
   async function play(action, { mode = "demo", queue = [] } = {}) {

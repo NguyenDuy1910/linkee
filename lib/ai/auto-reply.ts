@@ -1,10 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { OpenRouterError } from "@/lib/ai/openrouter";
-import { assertAiAllowed, generateReply, getAiSettings, QuotaError, type AiUser, type GeneratedReply } from "@/lib/ai/replies";
+import { AiError } from "@/lib/ai/openai";
+import { generateReply, getAiSettings, QuotaError, type AiUser, type GeneratedReply } from "@/lib/ai/replies";
 import { db } from "@/lib/db";
 import { isOwnComment, sendReply } from "@/lib/instagram-comments";
-import { isOpenRouterConfigured } from "@/lib/env";
+import { isAiConfigured } from "@/lib/env";
 import type { ConnectionStatus } from "@/lib/generated/prisma/client";
 import { PermanentJobError, type JobHandler } from "@/lib/jobs";
 import { entitlements } from "@/lib/plans";
@@ -13,8 +13,8 @@ import { entitlements } from "@/lib/plans";
 export const AUTO_REPLY_MAX_AGE_MS = 24 * 60 * 60_000;
 
 /**
- * Unmet prerequisites for turning auto-reply on (empty = allowed). Shared by Settings UI and
- * the toggle action so both show the same reasons.
+ * Unmet prerequisites for turning Auto-reply on (empty = allowed); the Auto-reply switch in
+ * Automations shows the first one.
  */
 export function autoReplyBlockers(
   account: { status: ConnectionStatus; webhooksSubscribed: boolean },
@@ -23,7 +23,7 @@ export function autoReplyBlockers(
 ): string[] {
   const reasons: string[] = [];
   if (!user.entitlements.ai) reasons.push("Auto-replies are part of Linkee Pro.");
-  if (!isOpenRouterConfigured()) reasons.push("AI isn't configured on this server (OPENROUTER_API_KEY).");
+  if (!isAiConfigured()) reasons.push("AI isn't configured on this server (OPENAI_API_KEY).");
   if (account.status !== "ACTIVE") reasons.push("Reconnect this account first.");
   if (!account.webhooksSubscribed) {
     reasons.push("Real-time comment updates aren't active for this account. They need a Live Meta app with Advanced Access for comments; reconnect once that's approved.");
@@ -62,7 +62,11 @@ function skip(commentId: string, reason: string): void {
   console.info(`[auto-reply] ${commentId}: skipped (${reason})`);
 }
 
-/** Job "instagram.autoReply": cheap filters first, then one AI call and a duplicate-safe send. */
+/**
+ * Job "instagram.autoReply": answers a simple comment (Feedback) that's still waiting, in the
+ * creator's Reply style. Cheap filters first, then one AI call and a duplicate-safe send. Anything
+ * it leaves stays Waiting in Comments.
+ */
 export const handleAutoReply: JobHandler = async (payload) => {
   const parsed = payloadSchema.safeParse(payload);
   if (!parsed.success) throw new PermanentJobError("Invalid auto-reply payload");
@@ -72,16 +76,21 @@ export const handleAutoReply: JobHandler = async (payload) => {
     where: { id: commentId },
     include: {
       socialAccount: { include: { user: { select: { id: true, plan: true } } } },
-      replies: { where: { status: "SENT" }, select: { id: true }, take: 1 },
+      conversation: {
+        select: { status: true, category: true, post: { select: { caption: true } }, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
+      },
     },
   });
-  if (!comment) return skip(commentId, "comment not found");
+  if (!comment?.conversation) return skip(commentId, "comment not found");
+  const convo = comment.conversation;
   const account = comment.socialAccount;
   if (account.status !== "ACTIVE") return skip(commentId, "account needs reconnect");
   if (!account.autoReplyEnabled) return skip(commentId, "auto-reply off");
   const user: AiUser = { id: account.user.id, entitlements: entitlements(account.user.plan) };
   if (!user.entitlements.ai) return skip(commentId, "plan without AI");
-  if (comment.status !== "NEW" || comment.replies.length > 0) return skip(commentId, "already handled");
+  if (comment.status !== "NEW" || convo.status !== "WAITING") return skip(commentId, "already handled");
+  if (convo.comments[0]?.id !== comment.id) return skip(commentId, "a newer comment arrived");
+  if (convo.category !== "FEEDBACK") return skip(commentId, "not simple feedback");
   if (comment.parentIgCommentId) return skip(commentId, "thread reply");
   if (isOwnComment(account, { igId: comment.authorIgId, username: comment.authorUsername })) return skip(commentId, "own comment");
   if (Date.now() - comment.commentedAt.getTime() > AUTO_REPLY_MAX_AGE_MS) return skip(commentId, "older than 24h");
@@ -91,34 +100,24 @@ export const handleAutoReply: JobHandler = async (payload) => {
   const settings = await getAiSettings(user.id);
   if (matchedSkipKeyword(comment.text, settings.skipKeywords)) return skip(commentId, "skip keyword");
 
-  try {
-    await assertAiAllowed(user, "AUTO_REPLY");
-  } catch (err) {
-    if (err instanceof QuotaError) {
-      if (err.kind === "rate_limit") return { rescheduleInMs: 60_000 };
-      return skip(commentId, err.kind);
-    }
-    throw err;
-  }
-
   let generated: GeneratedReply;
   try {
-    generated = await generateReply({ user, comment, purpose: "AUTO_REPLY" });
+    generated = await generateReply({
+      user,
+      comment: { ...comment, mediaCaption: convo.post.caption || comment.mediaCaption },
+      purpose: "AUTO_REPLY",
+    });
   } catch (err) {
     if (err instanceof QuotaError) {
       if (err.kind === "rate_limit") return { rescheduleInMs: 60_000 };
       return skip(commentId, err.kind);
     }
-    if (err instanceof OpenRouterError && err.isTransient) throw err;
+    if (err instanceof AiError && err.isTransient) throw err;
     throw new PermanentJobError(err instanceof Error ? err.message : String(err));
   }
+  if (generated.skip) return skip(commentId, "AI chose not to reply");
 
-  if (generated.skip) {
-    await db.instagramComment.updateMany({ where: { id: commentId, status: "NEW" }, data: { status: "SKIPPED" } });
-    return skip(commentId, "AI chose not to reply");
-  }
-
-  const sent = await sendReply({ userId: user.id, commentId, text: generated.text, source: "AUTO" });
+  const sent = await sendReply({ commentId, text: generated.text, source: "AUTO", once: true });
   if (sent.ok) {
     console.info(`[auto-reply] ${commentId}: replied`);
     return;

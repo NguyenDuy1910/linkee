@@ -1,0 +1,74 @@
+/* landing — owner: Public. Ported from ux_preview/styles/app.css. */
+
+/* ── Landing: one promise, one button, real pages, then the FAQ ─────────────── */
+.lk-mktpage { min-height: 100dvh; display: flex; flex-direction: column; overflow-x: clip; background: radial-gradient(90% 60% at 85% 0%, color-mix(in oklab, var(--accent) 10%, transparent), transparent 70%), linear-gradient(160deg, var(--background) 30%, color-mix(in oklab, var(--accent) 5%, var(--background)) 100%); }
+.lk-mkt-nav { position: sticky; top: 12px; z-index: 30; padding: 0 var(--lk-gutter); margin-top: 12px; }
+.lk-mkt-nav__inner { max-width: 1200px; margin: 0 auto; height: 56px; padding: 0 8px 0 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; border-radius: 999px; background: color-mix(in oklab, var(--surface) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 0 0 1px color-mix(in oklab, var(--border) 60%, transparent), 0 8px 24px -16px rgba(20, 20, 40, 0.25); transition: box-shadow 200ms; }
+.lk-mkt-nav[data-scrolled="true"] .lk-mkt-nav__inner { box-shadow: 0 0 0 1px var(--border), 0 12px 32px -16px rgba(20, 20, 40, 0.35); }
+.lk-mkt-nav__cta { border-radius: 999px; }
+.lk-mkt { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 var(--lk-gutter); box-sizing: border-box; flex: 1; }
+.lk-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: center; min-height: min(760px, calc(100dvh - 80px)); padding: 48px 0 64px; }
+.lk-hero__title { font-size: clamp(56px, 8.4vw, 112px); line-height: 0.92; letter-spacing: -0.065em; font-weight: 700; margin: 0; }
+.lk-hero__cta { margin-top: 36px; border-radius: 999px; gap: 8px; }
+
+/* Example pages: one live page in the centre with smaller pages tucked behind it, the address chip
+   (green dot = live) above and dots below. No panel behind them. */
+.lk-stage { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+.lk-stage__url { display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px color-mix(in oklab, var(--border) 60%, transparent), 0 6px 16px -10px rgba(20,20,40,0.3); font-size: 14px; color: var(--muted); white-space: nowrap; }
+.lk-stage__url i { width: 7px; height: 7px; border-radius: 99px; background: var(--success); margin-right: 8px; box-shadow: 0 0 0 3px color-mix(in oklab, var(--success) 22%, transparent); }
+.lk-stage__url b { color: var(--foreground); font-weight: 600; }
+.lk-stage__caret { width: 1.5px; height: 1.1em; margin-left: 1px; background: var(--foreground); animation: lk-caret 1s steps(1) infinite; }
+@keyframes lk-caret { 50% { opacity: 0; } }
+.lk-stage__phones { position: relative; width: 100%; height: 560px; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.lk-stage__phones:active { cursor: grabbing; }
+.lk-stage__phones a, .lk-stage__phones img { -webkit-user-drag: none; }
+.lk-stage__phone { position: absolute; top: 0; left: 50%; transform-origin: 50% 55%; transition: transform 600ms var(--lk-ease), opacity 400ms, filter 400ms; }
+.lk-stage__phone[data-pos="center"] { transform: translateX(-50%); z-index: 2; }
+.lk-stage__phone[data-pos="left"] { transform: translateX(-108%) scale(0.84); z-index: 1; }
+.lk-stage__phone[data-pos="right"] { transform: translateX(8%) scale(0.84); z-index: 1; }
+.lk-stage__phone:not([data-pos="center"]):hover { filter: brightness(1.03); }
+.lk-stage__phone:not([data-pos="center"]) > :not(.lk-stage__pick) { pointer-events: none; }
+.lk-stage__pick { position: absolute; inset: 0; z-index: 5; padding: 0; border: 0; border-radius: 32px; background: transparent; cursor: inherit; }
+.lk-stage__phone[data-pos="center"] .lk-stage__pick { display: none; }
+.lk-stage__dots { display: flex; gap: 6px; }
+.lk-stage__dot { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 99px; background: var(--border); cursor: pointer; transition: width 300ms var(--lk-ease), background-color 200ms; }
+.lk-stage__dot[aria-selected="true"] { width: 22px; background: var(--accent); }
+.lk-stage__dot:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: none; }
+
+.lk-faq { max-width: 760px; margin: 0 auto; padding: 72px 0 112px; display: flex; flex-direction: column; gap: 12px; }
+.lk-faq__title { text-align: center; font-size: clamp(36px, 5vw, 56px); line-height: 1; letter-spacing: -0.05em; font-weight: 700; margin: 0 0 28px; }
+.lk-faq__item { border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px color-mix(in oklab, var(--border) 60%, transparent); }
+.lk-faq__item summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 22px; font-size: 16px; font-weight: 600; cursor: pointer; border-radius: 18px; }
+.lk-faq__item summary::-webkit-details-marker { display: none; }
+.lk-faq__icon { color: var(--accent); display: grid; transition: transform 200ms var(--lk-ease); }
+.lk-faq__icon svg { width: 16px; height: 16px; }
+.lk-faq__item[open] .lk-faq__icon { transform: rotate(45deg); }
+.lk-faq__item p { margin: -6px 22px 20px; color: var(--muted); font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+.lk-faq__item a, .lk-legal a { color: var(--accent); font-weight: 600; text-decoration: none; }
+.lk-faq__item a:hover, .lk-legal a:hover { text-decoration: underline; }
+
+.lk-footer { border-top: 1px solid var(--separator); font-size: 14px; color: var(--muted); }
+.lk-footer__inner { max-width: 1120px; margin: 0 auto; padding: 28px var(--lk-gutter) 36px; display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; flex-wrap: wrap; }
+.lk-footer__links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
+.lk-footer__links a { color: var(--muted); text-decoration: none; }
+.lk-footer__links a:hover { color: var(--foreground); }
+
+@media (max-width: 900px) {
+  .lk-hero { grid-template-columns: 1fr; min-height: 0; padding: 40px 0 24px; gap: 40px; text-align: center; }
+  .lk-hero__copy { display: flex; flex-direction: column; align-items: center; }
+  .lk-hero__cta { margin-top: 28px; }
+}
+@media (max-width: 560px) {
+  .lk-mkt-nav__inner { padding-left: 14px; }
+  .lk-stage__phones { height: 480px; }
+  .lk-stage__phone > :not(.lk-stage__pick) { zoom: 0.86; }
+  .lk-stage__phone[data-pos="left"] { transform: translateX(-100%) scale(0.78); }
+  .lk-stage__phone[data-pos="right"] { transform: translateX(0%) scale(0.78); }
+  .lk-faq { padding: 48px 0 72px; }
+  .lk-footer__inner { flex-direction: column; text-align: center; }
+  .lk-footer__links { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lk-stage__phone, .lk-stage__dot, .lk-faq__icon { transition: none; }
+  .lk-stage__caret { animation: none; }
+}

@@ -21,7 +21,7 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
 | Auth | Auth.js v5 (`next-auth@5` beta) Credentials provider, JWT session, scrypt hashes |
 | Validation | Zod 4 |
 | Images | `sharp` (normalize to JPEG, strip EXIF, read dimensions) |
-| AI | OpenRouter Chat Completions over `fetch` (no SDK) |
+| AI | OpenAI Chat Completions over `fetch` (no SDK); OpenRouter is unreachable from the homelab's ISP |
 | Jobs | Postgres `Job` table + in-process worker (`FOR UPDATE SKIP LOCKED`) |
 
 ## Key decisions
@@ -29,20 +29,26 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
 - **Cache Components disabled.** Every dashboard route is per-user and dynamic; the
   classic dynamic-by-default model is simpler and correct here.
 - **Two separate Meta logins, never mixed:**
-  - Instagram: *Instagram API with Instagram Login* (`graph.instagram.com`), scopes
-    `instagram_business_basic`, `instagram_business_manage_comments`,
-    `instagram_business_content_publish`. Professional (Business/Creator) accounts only.
-    Long-lived 60-day token, refreshed by the worker.
+  - Instagram: *Instagram API with Unified Login* (Facebook Login for Business with the
+    `INSTAGRAM_CONFIG_ID` configuration, `graph.facebook.com`), permissions `instagram_basic`,
+    `instagram_manage_comments`, `instagram_content_publish`, `instagram_manage_messages`
+    (Comment to DM / Reply by DM) set on the configuration (the dialog has no `scope`).
+    Professional (Business/Creator) accounts only. The code yields a Business Integration System
+    User token that never expires (no refresh job); `/me/assigned_instagram_accounts` lists the
+    shared Instagram accounts, each stored as its own `SocialAccount` with that token, and every
+    call uses the Instagram account ID in the path. Granted permissions/expiry come from
+    `debug_token`. *Instagram API with Instagram Login* (`graph.instagram.com`) was used first;
+    Meta no longer offers it to new apps.
   - Facebook: *Facebook Login* for Pages (`graph.facebook.com`), scopes
     `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`, `publish_video`.
     Each selected Page is stored as its own `SocialAccount` with a Page token.
 - **Durable background work without new infrastructure:** a `Job` table claimed with
   `SELECT … FOR UPDATE SKIP LOCKED`, started from `instrumentation.ts` inside the Next.js
   Node server (safe with multiple instances). Heartbeat row gates the Auto-reply toggle.
-  Used for: publishing targets, Instagram auto-replies, token refresh.
+  Used for: publishing targets, Instagram sync and auto-replies, daily maintenance.
 - **Webhooks:** signature verified (`X-Hub-Signature-256`), comment upserted by unique
   Instagram comment ID (idempotent), auto-reply job enqueued with a unique `dedupeKey`,
-  `200` returned immediately. No OpenRouter call in the request.
+  `200` returned immediately. No AI call in the request.
 - **AI cost control:** suggestions only on explicit click, cached per comment +
   settings hash, short prompt (comment + caption excerpt + brand settings), low
   `max_tokens`, reasoning disabled by default, per-minute + daily quotas from plan.
@@ -60,7 +66,7 @@ components/{layout,bio,social,comments,publishing}/
 lib/db.ts env.ts auth.ts session.ts password.ts crypto.ts plans.ts jobs.ts worker.ts media.ts
 lib/bio.ts                themes, slug rules
 lib/social/{meta,instagram,facebook,tokens}.ts
-lib/ai/{openrouter,replies}.ts
+lib/ai/{openai,replies,classify,auto-reply}.ts
 prisma/schema.prisma + migrations/
 scripts/set-plan.ts       operator utility
 tests/                    vitest unit + fixture tests
@@ -73,8 +79,8 @@ homelab repo: stacks/linkee (app), stacks/postgres (database `linkee` via postgr
 0. Bootstrap: Next + HeroUI + Prisma + Auth.js + env validation + Compose; lint/typecheck/build.
 1. Link in Bio: landing, signup/login, dashboard shell, editor + live preview, themes,
    public page, click counter.
-2. Instagram connection + Inbox: OAuth, token storage/refresh, sync, webhooks, manual reply.
-3. OpenRouter replies: settings, suggestions (cached), usage + quotas, guarded auto-reply.
+2. Instagram connection + Inbox: OAuth, token storage, sync, webhooks, manual reply.
+3. AI replies (OpenAI): settings, suggestions, usage + quotas, guarded auto-reply.
 4. Post to All: uploads, composer, per-destination validation, worker publishing, retry.
 5. Production finish: gating, polish, security review, docs, Docker, smoke tests.
 

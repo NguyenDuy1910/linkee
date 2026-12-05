@@ -1,21 +1,26 @@
 import "server-only";
 import { setTimeout as sleep } from "node:timers/promises";
 import { handleAutoReply } from "@/lib/ai/auto-reply";
+import { handleApplyAutomation, purgeDeletedAutomations } from "@/lib/data/automations";
+import { handleClassifyComment, handleInstagramSync, handleMediaDetails } from "@/lib/data/comments";
 import { beatHeart, claimNextJob, enqueueJob, pruneJobs, recoverStaleJobs, runJob, type JobHandler } from "@/lib/jobs";
 import { handleMediaCleanup } from "@/lib/media";
 import { handlePublishTarget } from "@/lib/publishing";
-import { handleRefreshInstagramTokens } from "@/lib/social/tokens";
 
 const HANDLERS: Record<string, JobHandler> = {
   "post.publishTarget": handlePublishTarget,
+  "instagram.sync": handleInstagramSync,
+  "instagram.mediaDetails": handleMediaDetails,
+  "instagram.classify": handleClassifyComment,
   "instagram.autoReply": handleAutoReply,
-  "instagram.refreshTokens": () => handleRefreshInstagramTokens(),
+  "automation.apply": handleApplyAutomation,
+  "automations.purge": () => purgeDeletedAutomations(),
   "media.cleanup": () => handleMediaCleanup(),
   "jobs.prune": () => pruneJobs(),
 };
 
 /** Daily maintenance; the date-based dedupeKey makes this safe from any number of instances. */
-const DAILY = ["instagram.refreshTokens", "media.cleanup", "jobs.prune"] as const;
+const DAILY = ["media.cleanup", "jobs.prune", "automations.purge"] as const;
 
 const POLL_IDLE_MS = 2_000;
 const HEARTBEAT_MS = 30_000;

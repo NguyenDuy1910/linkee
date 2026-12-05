@@ -12,7 +12,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
 COPY prisma.config.ts ./
-RUN npm ci
+# The lockfile (written on macOS) carries no libc tags, so npm can't tell glibc and musl builds of
+# native packages (Next's SWC, lightningcss, Tailwind oxide, sharp) apart on its own. Say glibc
+# (Debian), or the build may get only the musl SWC and Turbopack refuses to start.
+RUN npm ci --libc=glibc
 
 FROM deps AS builder
 COPY . .

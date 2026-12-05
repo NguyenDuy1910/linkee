@@ -1,9 +1,11 @@
 # Linkee — product flows
 
 How the screens connect. Route names match the preview (`ux-preview.html#/…`) and map to production
-routes: `#/app/page` → `/dashboard/my-page`, `#/app/inbox` → `/dashboard/inbox` (the preview's Inbox › New
-post and Posts replace production's `/dashboard/publish`), `#/app/settings` → `/dashboard/settings`,
-`#/<slug>` → `/<slug>`. Old `#/app/post` links redirect to Inbox › New post (`#/app/inbox?new=1`).
+routes: `#/app/page` → `/dashboard/my-page`, `#/app/comments` → `/dashboard/comments` (with
+`#/app/comments/new` → `/dashboard/comments/new`, replacing production's `/dashboard/publish`),
+`#/app/automations`, `#/app/analytics`, `#/app/referrals`, `#/app/settings` → `/dashboard/<same>`,
+`#/<username>` → `/<username>`. Old addresses redirect: `#/app/inbox[?post=x]` → `#/app/comments[?post=x]`;
+`#/app/inbox?new=1` and `#/app/post` → `#/app/comments/new`.
 
 ## Site map
 
@@ -12,232 +14,311 @@ flowchart LR
   Landing["Landing #/"] -->|Go to your page| Signup["Sign up"]
   Landing -->|Log in| Login["Log in"]
   Landing -->|Footer| Legal["Terms · Privacy · Delete your data"]
-  Signup --> Welcome["Onboarding (2 steps)"]
-  Welcome -->|Finish or Skip for now| Page
+  Signup -->|email or Google| Welcome["Onboarding: Profile → Design"]
+  Signup -->|Instagram: account + connection| Welcome
+  Welcome -->|Create my page or Skip for now| Page
   Login --> Page
-  subgraph Workspace
+  subgraph Workspace["Workspace: My Page · Comments · Automations · Analytics"]
     Page["My Page"]
-    Inbox["Inbox: posts rail · selected post + its comments · New post"]
+    Comments["Comments: posts rail · selected post · inline AI drafts · Post all"]
+    NewPost["New post (focused)"]
+    Automations["Automations: Comment to DM · Auto-reply · Reply style"]
+    Analytics["Analytics: Views · Clicks · Click rate"]
+  end
+  subgraph Avatar["Avatar menu"]
+    Referrals["Referrals"]
     Settings["Settings"]
   end
-  Page -->|View page| Public["Public page /slug"]
-  Public -->|Edit page (owner)| Page
-  Unclaimed["Unclaimed /slug"] -->|Claim it| Signup
+  Comments -->|New post| NewPost
+  NewPost -->|Publish or back| Comments
+  Page -->|View page| Public["Public page /username"]
+  Public -->|Edit page, owner| Page
+  Unclaimed["Unclaimed /username"] -->|Claim it| Signup
 ```
 
 ## 1. First visit → live page
 
 ```mermaid
 flowchart TD
-  A[Landing: Go to your page] --> C[Sign up: username first]
-  C --> B{Username available?}
-  B -- taken --> B1[Inline: taken · Try suggestion] --> C
-  B -- reserved / invalid --> B2[Inline error] --> C
+  A[Landing: Go to your page] --> C[Sign up]
+  C -->|Continue with Google| G[Google account chooser]
+  C -->|Continue with Instagram| I[Instagram consent]
+  C -->|Email form: Username first| B{Username available?}
+  B -- taken --> B1[Inline: taken · one-click alternative] --> C
+  B -- reserved or invalid --> B2[Inline error] --> C
   B -- yes --> D{Valid?}
-  D -- no --> D1[FieldErrors, focus first] --> C
+  D -- no --> D1[Inline errors, focus first] --> C
   D -- email exists --> D2[Error + toast: Log in instead] --> L[Log in]
-  D -- yes --> E[Onboarding 1: pick a look · theme + font]
-  E -->|Continue| G[2: first link, URL → auto title]
-  G -->|Back| E
-  G -->|Finish| P[My Page + welcome notice: Your page is live · Copy link]
-  E & G -->|Skip for now| P
+  D -- yes --> E
+  G -- existing account --> P0[My Page: Welcome back]
+  G -- new --> E
+  G -- cancelled --> GX[Toast: Google sign-in was cancelled. Nothing was created.] --> C
+  I -- personal account --> IX[Toast: use Google or email, or switch to a Professional account] --> C
+  I -- existing account --> P0
+  I -- new professional account --> IC[Creating your account and connecting @handle] --> E
+  E[Onboarding 1 of 2: Profile · Photo · Name · Username · Bio] -->|Continue| F[2 of 2: Design · Template · Font]
+  F -->|Back| E
+  F -->|Create my page| P[My Page + welcome notice: add your first link · Copy link]
+  E & F -->|Skip for now| P
 ```
 
-Screens: Landing → Sign up → Onboarding ×2 → My Page (welcome notice, shown once). Minimum effort:
-1 click on landing, 4 fields on sign up, then Continue + Finish.
+Screens: Landing → Sign up → Onboarding ×2 → My Page. The first link is added on My Page (the welcome
+notice says so); Bio is part of the Profile step.
 
 ## 2. Returning creator updates the page
 
 ```mermaid
 flowchart TD
   L[Log in] --> P[My Page]
-  P --> K[Tap a link's pencil] --> SH[Edit link sheet: title · URL · Show on page · ↑↓ · clicks · Delete]
-  P --> A[+ Add] --> AS[Add link sheet: paste URL → title auto-fills]
-  SH -->|Done / Enter / Esc| D[Draft updated · Unpublished changes]
-  AS -->|Add link| D2[Link added at the bottom + flash] --> D
-  SH & AS -->|Invalid URL| ER[Sheet stays open · inline error]
-  SH -->|Delete link| X[Removed · Toast: Undo] --> D
-  P --> R[Drag a link / Alt+↑↓] --> RO[Moved · Toast: Undo] --> D
-  P --> PR[Photo pencil / name / bio] --> PS[Profile sheet: Change photo · Remove · Name · Bio] --> D
-  P --> SO[Social icons pencil] --> SS[Rows ↑ ↓ × · Add row with every network] --> D
-  P --> DE[Design] --> DS[Templates · fonts · buttons · background] -->|Save| D
-  DS -->|Cancel / Esc| RV[Look reverted]
+  P --> NB[Type the name or bio on the page] -->|Enter: Name → Bio · counter near the limit| D[Draft updated · Unpublished changes]
+  NB -->|Esc| RVF[That field back as it was]
+  P --> PH[Tap the photo] --> FP[File picker · one tap picks] --> D
+  P --> PX[× on the photo] --> PXR[Photo removed · Toast: Undo] --> D
+  P --> K[Tap a link] --> LE[Link editor in place: a lifted card with Title and URL fields · eye Show on page · trash Delete]
+  LE -->|Enter or click elsewhere| D
+  LE -->|Esc| RV0[Link back as it was]
+  LE -->|Invalid URL| ER[Editor stays open · inline error]
+  LE -->|trash| X[Removed · Toast: Undo] --> D
+  P --> A[+ Add] --> AS[Paste a link field] -->|Enter| D2[Link added at the bottom with an auto title + flash] --> D
+  AS -->|Invalid URL| ER
+  P --> R[Drag a link or Alt+↑↓] --> RO[Moved · Toast: Undo] --> D
+  P --> SO[Tap the social icons] --> SS[Inline list under the icons: rows with × · Undo · add a network left] --> D
+  P --> DE[Design] --> DS[Design sheet: Template · Font · Corners · Button style · Background · picks apply live] --> D
+  DS -->|×, Esc or tap outside| D
   D -->|Publish| LIVE[Your page is updated · View]
   D -->|Discard| DIS[Back to the live page · Toast: Undo]
 ```
 
-Every part of the page has a pencil and opens one sheet (dialog on desktop, bottom sheet on phones);
-the page behind updates live. Edits stay a draft until Publish under the page.
+Everything on the page is edited where it is — no edit icons and no dialogs for content: a dashed outline
+on hover (a dashed underline under the text on touch) shows what's editable, and the helper line under
+the page says "Tap anything to edit it · drag links to reorder". Design is the only sheet (dialog on
+desktop, bottom sheet on phones); its picks apply live and it has no Cancel · Save. Edits stay a draft
+until Publish. Traffic numbers are on Analytics, not here.
 
-## 3. Answer comments on a post (Quick Reply + AI draft)
+## 3. Answer comments on a post (inline AI drafts)
 
-The Inbox is organized around posts. Left: a rail of posts (thumbnail, caption, one line: "N waiting" /
-publishing / "<network> needs a look" / date); on phones a horizontal thumbnail strip with count badges.
-Right: the selected post and, under it, that post's comments only. There are no tabs: whether someone is
-waiting is shown per comment and per post. A comment is one person on one post (their comments and DMs,
-and your replies, nested Instagram-style).
+Comments is organized around posts. Left: a rail of posts (thumbnail, caption, one line: "N waiting" /
+"Publishing…" / "<network> needs a look" / date); on phones a horizontal thumbnail strip with count
+badges. Right: the selected post and its comments, each waiting comment with its own reply box.
 
 ```mermaid
 flowchart TD
-  I[Inbox] --> C{Instagram connected?}
-  C -- no --> CN[Connect primer → Instagram OAuth] --> I
-  C -- needs reconnect --> RB[Banner · reply disabled] --> RC[Reconnect] --> I
-  C -- yes --> P[Post with the newest waiting comments selected in the rail]
-  P --> F[Comments · N waiting · Reply to all N · category text tabs: All + categories present]
-  F --> A[First waiting comment highlighted · Replying]
-  A --> BAR[Reply bar under the comments: Replying to user · Message privately · ×]
-  BAR --> PRO{Pro?}
-  PRO -- yes --> G[AI draft streams into the input · AI draft chip]
-  PRO -- no --> W[Empty input · sparkle locked → Upgrade dialog]
-  G -- fails --> GE[Alert: write your own / try again]
-  BAR -->|Message privately| PV[Messaging user privately · Reply publicly instead · button says Send]
-  BAR -. messaging not allowed .-> NL[No Message privately link]
-  PV --> E
-  E -->|Sparkle: Write with AI / Try another| T{Input holds your own words?}
-  T -- yes --> RP[Replace your draft with a suggestion? Keep mine / Replace]
-  RP -- Replace --> G
+  C0[Comments] --> C{Instagram connected?}
+  C -- no --> CN[Your posts and their comments, together · Connect Instagram] --> C0
+  C -- needs reconnect --> RB[Banner · Reconnect Instagram to reply · boxes disabled] --> RC[Reconnect] --> C0
+  C -- yes --> P[Selected post · Comments · N waiting · Post all N · intent chips]
+  P --> PRO{Pro?}
+  PRO -- yes --> G[Writing AI drafts… X of N: an AI draft appears in each waiting comment's box]
+  PRO -- no --> W[Empty boxes · New draft locked → Upgrade dialog]
+  G -- fails --> GE[Couldn't write an AI draft. Write your own, or try New draft.]
+  G & W & GE --> E[Edit a box]
+  E -->|New draft| T{Box holds your own words?}
+  T -- yes --> RP[Replace your words with a new AI draft? Keep mine or Replace]
+  T -- no --> G2[New AI draft in that box]
+  RP -- Replace --> G2
   RP -- Keep mine --> E
-  T -- no --> G
-  G & W --> E[Edit in the input]
-  E -->|Post / Send · ⌘↵| SENT[Toast: Reply posted / Message sent · handled]
-  A -->|Skip under the comment| SK[Toast: Skipped — no reply needed · Undo]
-  SENT & SK --> N{Another waiting comment on this post?}
-  N -- yes --> A2[Next waiting comment highlighted · its draft is already in the bar] --> E
+  G2 --> E
+  E -->|Reply by DM| DM[DM mode · button says Send · Reply publicly switches back]
+  DM --> E
+  E -->|Post or ⌘↵| SENT[Toast: Reply posted · status Replied]
+  DM -->|Send| SDM[Toast: DM sent · status Sent as DM]
+  E -->|Skip| SK[Status Skipped · Toast: Undo]
+  E -->|Post all N| PA[Flow 3b]
+  SENT & SDM & SK --> N{Waiting comments left on this post?}
+  N -- yes --> E
   N -- no --> Z[All caught up on this post · button: N waiting on the next post]
-  Z -->|Click| P2[Next post with waiting comments selected]
+  Z --> P2[Next post with waiting comments selected]
 ```
 
-- Comment, Instagram-style: "**username** text" with a blue dot while waiting; under it text actions:
-  time · category · Reply · Skip ("Skipped" once skipped). Replies and DMs nest underneath. Waiting
-  comments come first; the rest keep Instagram's order. No buttons inside comment cards.
-- Tapping the category opens an inline choice (Interested · Question · Feedback · Other). If the active
-  tab would hide the comment, a "Moved to X" toast offers Undo and the next waiting comment is highlighted.
-- Reply (or clicking a comment) highlights it with "Replying" and points the one reply bar at it; × stops
-  replying. J/K moves between comments; ⌘↵ posts. On phones the bar floats above the tab bar.
-- Handled = replied (publicly or privately) or Skipped. Handled comments stay in the list without the blue
-  dot; Reply on one still allows a follow-up.
+- Comment, Instagram-style: blue dot while Waiting, **username** text, then time · category · status
+  (Replied / Sent as DM / Skipped). Replies and DMs nest underneath, labeled AI draft, Auto-reply or
+  Automation. Waiting comments come first, 20 at a time ("Show 20 more").
+- Tapping the category opens an inline choice (Interested · Questions · Feedback · Other); if the active
+  chip would hide the comment, a "Moved to X" toast offers Undo.
+- "Reply by DM" is absent when Instagram doesn't allow a DM to that person. J/K moves between comments,
+  Enter opens a box, ⌘↵ posts.
+- Every AI draft counts against "AI drafts today" (200 a day on Pro), whether or not it's posted.
 
-## 3b. Reply to all (Pro)
+## 3b. Post all (Pro)
 
-**Reply to all N** is a blue text action next to the Comments title when 2+ people are waiting in the
-current view (respecting the category tab). Free: it's locked and opens the upgrade dialog.
+**Post all N** sits in the Comments bar when people are waiting. Free: locked, opens the upgrade dialog.
 
 ```mermaid
 flowchart TD
-  B[Reply to all N] --> D[AI drafts a personal reply for each waiting comment, one by one]
-  D --> S[Each draft shown as your nested reply under the comment · editable · Leave out / Include]
-  D -- AI fails --> FL[Bar: AI didn't respond · try again · drafts already written or typed are kept]
-  FL -->|try again| D
-  S --> BAR[Bottom bar: N replies ready · M left out]
-  BAR -->|Cancel| X[Batch closed · drafts kept · first waiting comment highlighted]
-  BAR -->|Post N replies| P[Each reply posted under that person's comment]
-  P --> T[Toast: N replies posted]
-  P --> LO[Left-out comments stay Waiting]
+  B[Post all N: every box with words in it, on the current chip] --> CF[Post N replies? · Cancel or Post]
+  CF -->|Cancel| BACK[Boxes unchanged]
+  CF -->|Post| S[Posting X of N…]
+  S --> OK{All accepted?}
+  OK -- yes --> T[Toast: N replies posted · each status Replied]
+  OK -- no --> PF[Toast: N posted, M didn't go through · Retry under each failed comment]
+  S --> EMPTY[Boxes left empty stay Waiting]
 ```
-
-Each drafted comment uses one AI suggestion from the daily quota. On phones the bar floats above the tab
-bar.
 
 ## 3c. Reopen
 
 ```mermaid
 flowchart LR
-  H[Handled comment] -->|Same person comments again| W[Waiting · unread · post count +1]
+  H[Replied, Sent as DM or Skipped] -->|Same person comments again| W[Waiting · post count +1]
   SK[Skipped] -->|Undo in toast| W
-  H -->|Reply · post a follow-up| H
+  H -->|Reply again in its box| H
 ```
 
-## 4. Post to Instagram and Facebook (Inbox › New post)
+## 4. Post to Instagram and Facebook (New post)
 
-Publishing lives in the Inbox: the page head has a primary **New post** button (Free: locked, opens the
-upgrade dialog). New post opens in the same right pane where the selected post usually is.
+The Comments page head has a primary **New post** button (Free: locked, opens the upgrade dialog). It
+opens a focused page at `#/app/comments/new` with no posts rail; "‹ Comments" and × go back.
 
 ```mermaid
 sequenceDiagram
   actor U as Creator
-  participant C as New post (right pane)
-  participant P as Selected post (right pane)
+  participant N as New post (focused page)
+  participant C as Comments (selected post)
   participant IG as Instagram
   participant FB as Facebook Page
-  U->>C: New post (page head)
-  U->>C: Destinations (all connected pre-selected) · Instagram / Facebook look
-  U->>C: Add photos/video in the card carousel (upload progress, Add more), type caption in the card
-  C-->>U: Live problems per network (if any) · bottom bar: Draft saved
-  U->>C: Publish to 2 places
-  C->>P: Post created at once · selected in the rail
+  U->>N: New post (Comments page head)
+  U->>N: Post to (all connected pre-selected) · Show as Instagram / Facebook
+  U->>N: Add photos or a video in the card, type the caption in the card
+  N-->>U: Live checks per network (if any) · Draft saved
+  U->>N: Publish to 2 places
+  N->>C: Post created · Comments opens with it selected
   par
-    P->>IG: publish (waiting → publishing…)
-    IG-->>P: ✓ Instagram
+    C->>IG: publish (waiting → publishing…)
+    IG-->>C: ✓ Instagram
   and
-    P->>FB: publish (waiting → publishing…)
-    FB-->>P: Failed (rate limited)
+    C->>FB: publish (waiting → publishing…)
+    FB-->>C: Failed (rate limited)
   end
-  P-->>U: Rail: "Facebook needs a look" · inline Retry next to Facebook
-  U->>P: Retry
-  FB-->>P: ✓ Facebook
+  C-->>U: Rail: Facebook needs a look · Retry next to Facebook
+  U->>C: Retry
+  FB-->>C: ✓ Facebook
 ```
 
-There is no results card or posts list elsewhere: the post in the rail is the record. Inline fixes next
-to each network under the post:
+Inline fixes next to each network on the post:
 - **Failed:** Retry.
-- **Instagram didn't confirm:** Check profile, It's there (mark as published), Publish again (asks for confirmation).
+- **Instagram didn't confirm:** Check profile, It's there (mark as published), Publish again (asks for
+  confirmation).
 
 ### 4b. The selected post
 
 ```mermaid
 flowchart TD
-  R[Rail row: thumbnail · caption · N waiting / publishing / network needs a look / date] --> SP[Selected post]
+  R[Rail row: thumbnail · caption · N waiting, Publishing…, network needs a look or date] --> SP[Selected post]
   SP --> IMG[Image → opens the post on Instagram]
-  SP --> NET[Your avatar + handle + time · caption · ✓ per network · inline Retry / Check profile · It's there · Publish again]
-  SP --> CM[Comments · N waiting · Reply to all N → flows 3 and 3b]
+  SP --> NET[Handle + time · caption · ✓ per network · Retry, Check profile, It's there, Publish again]
+  SP --> CM[Comments · N waiting · Post all N → flows 3 and 3b]
 ```
 
 A Facebook-only post says "This post is only on Facebook. Linkee shows Instagram comments."
 
-## 5. Turn on auto-reply
+## 5. Automations (Pro)
 
-```mermaid
-flowchart LR
-  A[Inbox header: Auto-reply off] --> S[Settings › AI replies]
-  S --> K[Tone · language · About you · words to skip] --> SV[Save]
-  S --> T[Toggle auto-reply] --> D[Dialog: what it never answers · 100/day]
-  D -->|Turn on| ON[Auto-reply on · labeled in Inbox]
-  D -->|Cancel| S
-```
+Automations has three sections: Comment to DM, Auto-reply, Reply style. Free sees one locked card with
+Upgrade to Pro. Without a working Instagram connection a banner offers Connect Instagram or Reconnect.
 
-Gate: Free → AI section shows an upsell; disconnected or broken Instagram disables the toggle.
-
-## 5b. Connect an Instagram account or Facebook Page
+### 5a. Create a Comment to DM automation
 
 ```mermaid
 flowchart TD
-  S[Connect: Inbox empty state · Settings › Connections › Instagram / Facebook Page buttons] --> LIM{Under plan limit?}
-  LIM -- no --> LD[Account limit reached dialog: disconnect one, or upgrade for more]
-  LIM -- yes --> P[Linkee primer: what Linkee can do]
-  P -->|Continue| C[Instagram / Facebook consent screen]
-  C -->|Allow, professional account| F[Finishing… → connected toast]
-  C -->|Facebook: pick Pages| F
-  C -->|Cancel or close| X["Toast: connection was cancelled. Nothing was connected."]
-  C -->|Personal Instagram account| E[Toast: switch to a Professional account, then connect again]
-  F --> I[Inbox fills with conversations · New post gains destinations]
+  A[Automations · Comment to DM] -->|New automation| E[Editor sheet with live Instagram preview]
+  A -->|Tap a row| E2[Edit automation]
+  E & E2 --> F[Name · Keywords · Any post or Specific posts · Public reply on/off, up to 5 · DM · Link title + URL]
+  F -->|Save| V{Valid?}
+  V -- no --> VE[Inline errors: add a keyword, write the DM, choose a post…]
+  VE --> F
+  V -- yes --> ON[Toast: Automation is on · row with Triggered · DMs sent · Clicks]
+  F -->|Cancel or Esc| A
+  E2 -->|Delete automation| DEL[Toast: name deleted · Undo]
+  ON -->|Switch| OFF[Off: comments with its keywords wait in Comments]
 ```
 
-Each Facebook Page becomes its own connection. Reconnect uses the same path from the warning banner.
+### 5b. A comment arrives
 
-## 6. Plan upgrade
+```mermaid
+flowchart TD
+  IN[New comment on an Instagram post] --> M{Matches an automation keyword on that post?}
+  M -- yes --> AU[First matching automation: public reply, if on · DM with link, if allowed]
+  AU --> D1[Status Replied or Sent as DM · labeled Automation]
+  M -- no --> AR{Auto-reply on and the comment is simple?}
+  AR -- yes --> D2[Reply in your Reply style · labeled Auto-reply]
+  AR -- no --> WT[Waiting in Comments · AI draft in its box for Pro]
+```
 
-Any locked action (Write with AI, Reply to all, New post, AI settings, Plan) opens one **Upgrade to Linkee Pro** dialog:
-what Pro adds, "online checkout isn't available yet", **Contact us to upgrade** (copies the support email).
-An operator then switches the account to Pro (`npm run plan:set`).
+An automation always wins over Auto-reply.
 
-## 7. Account and page settings
+### 5c. Turn on Auto-reply and set the Reply style
+
+```mermaid
+flowchart LR
+  A[Comments page head: Auto-reply off] --> S[Automations › Auto-reply]
+  S --> T[Switch on] --> D[Turn on Auto-reply? · what it always leaves for you · 100 a day]
+  D -->|Turn on| ON[Auto-reply is on · labeled in Comments]
+  D -->|Cancel| S
+  S --> RS[Reply style: Tone · Language · About you · Words to skip] --> SV[Save · Reply style saved]
+```
+
+Gate: Free → locked card; no or broken Instagram → the switch is disabled ("Connect Instagram first" /
+"Reconnect Instagram first").
+
+## 6. Connect an Instagram account or Facebook Page
+
+```mermaid
+flowchart TD
+  S[Connect: Comments empty state · Automations banner · Settings › Connections] --> LIM{Under plan limit?}
+  LIM -- no --> LD[Connection limit reached: disconnect one, or upgrade for up to 10]
+  LIM -- yes --> P[Linkee primer: what Linkee can do]
+  P -->|Continue| C[Instagram or Facebook consent screen]
+  C -->|Allow, professional account| F[Finishing… → connected toast]
+  C -->|Facebook: pick Pages| F
+  C -->|Cancel or close| X[Toast: nothing was connected]
+  C -->|Personal Instagram account| E[Toast: switch to a Professional account, then connect again]
+  F --> I[Comments fills · automations can run · New post gains destinations]
+```
+
+Each Facebook Page becomes its own connection. Reconnect uses the same path from the warning banners.
+Instagram sign-up (flow 1) creates this connection as part of creating the account.
+
+## 7. Analytics
+
+```mermaid
+flowchart TD
+  A[Analytics] --> H{Any views yet?}
+  H -- no --> E[No views yet · Copy link]
+  H -- yes --> R[Range: Last 7, 30 or 90 days]
+  R --> S[Views · Clicks · Click rate, each vs the previous period]
+  R --> C[Views and clicks per day · Show as a table]
+  R --> T[Top links: Clicks · Click rate · hidden links marked]
+```
+
+Available on Free and Pro. Views, Clicks and Click rate appear only here.
+
+## 8. Referrals
+
+```mermaid
+flowchart LR
+  M[Avatar menu] --> R[Referrals]
+  R --> L[Referral link · Copy · page badge counts too]
+  L --> SU[Someone signs up] --> FR{Pays for Pro?}
+  FR -- no --> Z[Sign-ups +1 · earns nothing]
+  FR -- yes --> E[Paying customers +1 · 20% of every payment for up to 24 months → Earned]
+  E --> PO[Payouts start when online payments launch]
+```
+
+## 9. Plan upgrade
+
+Any locked action (AI drafts, Post all, New post, Automations, Plan) opens one **Upgrade to Pro** dialog:
+what Pro adds (200 AI drafts a day, Post all, Auto-reply 100 a day, Automations, New post, up to 10
+connections), "Online checkout isn't available yet", **Contact us to upgrade** (copies the support
+email). An operator then switches the account to Pro (`npm run plan:set`).
+
+## 10. Account and page settings
 
 | Action | Path | Guard |
 |---|---|---|
-| Change page address | Settings › Account › Page address → Save address | Live availability; dialog: old link stops working |
-| Hide / show page | Settings › Account switch | Visitors see "This page isn't available"; owner sees a "Hidden" chip |
-| Connect another account | Settings › Connections › "Instagram" or "Facebook Page" button; Inbox empty state | At the plan limit, Connect opens the "Account limit reached" dialog |
-| Disconnect | "Disconnect" button on each account row | Dialog with consequences |
+| Change Username | Settings › Account › Username → Change username sheet → Save | Live availability; dialog: old link stops working |
+| Hide / show page | Settings › Account › Public page | Visitors see "This page isn't available"; owner sees a "Hidden" chip |
+| Connect another account | Settings › Connections › Instagram or Facebook Page; Comments empty state; Automations banner | At the plan limit: "Connection limit reached" |
+| Disconnect | Disconnect on each account row | Dialog with consequences (Instagram: comments, Auto-reply and automations stop) |
+| Referrals | Avatar menu › Referrals | — |
 | Log out | Avatar menu | — |
 
 ## State transitions
@@ -245,13 +326,15 @@ An operator then switches the account to Pro (`npm run plan:set`).
 ```mermaid
 stateDiagram-v2
   direction LR
-  state "Comment attention" as CV {
+  state "Comment status" as CV {
     [*] --> Waiting: new comment
-    Waiting --> Handled: Post reply / Send private message
-    Waiting --> Handled: Skip
-    Waiting --> Handled: Reply to all · Post N replies
-    Handled --> Waiting: Undo
-    Handled --> Waiting: Same person comments again
+    Waiting --> Replied: Post, Post all, Auto-reply or automation
+    Waiting --> SentAsDM: Send DM or automation
+    Waiting --> Skipped: Skip
+    Skipped --> Waiting: Undo
+    Replied --> Waiting: Same person comments again
+    SentAsDM --> Waiting: Same person comments again
+    Skipped --> Waiting: Same person comments again
   }
   state "Destination" as DS {
     [*] --> Pending
@@ -260,8 +343,15 @@ stateDiagram-v2
     Publishing --> Failed
     Publishing --> Unconfirmed
     Failed --> Publishing: Retry
-    Unconfirmed --> Published: Mark as published
+    Unconfirmed --> Published: It's there
     Unconfirmed --> Publishing: Publish again (confirm)
+  }
+  state "Automation" as AT {
+    [*] --> On: Save
+    On --> Off: Switch
+    Off --> On: Switch
+    On --> [*]: Delete (Undo)
+    Off --> [*]: Delete (Undo)
   }
   state "Connection" as CN {
     [*] --> Connected
@@ -270,3 +360,5 @@ stateDiagram-v2
     Connected --> [*]: Disconnect
   }
 ```
+
+`SentAsDM` is the Sent as DM status.

@@ -2,9 +2,8 @@ import "server-only";
 import { setTimeout as sleep } from "node:timers/promises";
 
 /**
- * Minimal fetch wrapper for Meta Graph hosts (graph.instagram.com, graph.facebook.com,
- * api.instagram.com). Timeouts, bounded retries for transient failures, and errors that
- * carry Meta's own message so the UI can show it in plain language.
+ * Minimal fetch wrapper for Meta Graph (graph.facebook.com). Timeouts, bounded retries for
+ * transient failures, and errors that carry Meta's own message so the UI can show it in plain language.
  */
 
 export class MetaApiError extends Error {
@@ -102,14 +101,12 @@ function safeJson(text: string): unknown {
 function toMetaError(status: number, json: unknown): MetaApiError {
   const j = (json ?? {}) as Record<string, unknown>;
   const e = (j.error ?? {}) as Record<string, unknown>;
-  // Instagram OAuth endpoints use { error_type, code, error_message }.
   const message =
     (typeof e.error_user_msg === "string" && e.error_user_msg) ||
     (typeof e.message === "string" && e.message) ||
-    (typeof j.error_message === "string" && j.error_message) ||
     (typeof j.error === "string" && j.error) ||
     `Meta API request failed (HTTP ${status})`;
-  const code = typeof e.code === "number" ? e.code : typeof j.code === "number" ? j.code : undefined;
+  const code = typeof e.code === "number" ? e.code : undefined;
   const subcode = typeof e.error_subcode === "number" ? e.error_subcode : undefined;
   const trace = typeof e.fbtrace_id === "string" ? e.fbtrace_id : undefined;
   return new MetaApiError(message, status, code, subcode, trace);

@@ -68,6 +68,69 @@
   L.netLogo = (provider, size = 15) =>
     `<span class="lk-dest__net ${provider === "INSTAGRAM" ? "lk-net-ig" : "lk-net-fb"}" style="width:${size}px;height:${size}px">${L.icon(provider === "INSTAGRAM" ? "logo-instagram" : "logo-facebook")}</span>`;
 
+  // ── Fields ────────────────────────────────────────────────────────────────
+  // Two patterns only: L.boxField (label inside the filled box, entry forms) and L.rowList (label
+  // left / value right, record rows). L.field is the older HeroUI TextField (label above the box).
+  const fieldMsg = (id, error, description) =>
+    error
+      ? `<span class="field-error" data-visible="true" role="alert" id="${id}-err">${L.icon("circle-exclamation")}${L.esc(error)}</span>`
+      : description ? `<span class="description" id="${id}-desc">${description}</span>` : "";
+  const counter = (id, value, max) =>
+    max ? `<span class="lk-field__count" data-count-for="${id}" ${String(value).length > max ? 'data-over="true"' : ""}>${L.fmt(String(value).length)}/${L.fmt(max)}</span>` : "";
+
+  /** Label INSIDE the filled box (floats small, top-left). `prefix` sits inside the box before the
+   *  value (e.g. "linkee.bio/"); `suffix` is raw HTML at the right (e.g. a show-password button);
+   *  `options: [[value, label], …]` renders a select; `max` adds a counter; `error` the error state. */
+  L.boxField = function ({ id, label, value = "", type = "text", prefix, suffix, placeholder = "", max, error, description, attrs = {}, multiline, rows = 3, options, autocomplete, required } = {}) {
+    const a = L.attrs({
+      id, name: id, class: "lk-box__input", placeholder: options ? null : placeholder || " ", autocomplete, required,
+      "aria-invalid": error ? "true" : null, "data-invalid": error ? "true" : null,
+      "aria-describedby": error ? `${id}-err` : description ? `${id}-desc` : null,
+      "data-box-max": max || null, ...attrs,
+    });
+    let control;
+    if (options) control = `<select ${a}>${options.map(([v, l]) => `<option value="${L.esc(v)}" ${String(v) === String(value) ? "selected" : ""}>${L.esc(l)}</option>`).join("")}</select>`;
+    else if (multiline) control = `<textarea rows="${rows}" ${a}>${L.esc(value)}</textarea>`;
+    else control = `<input type="${type}" value="${L.esc(value)}" ${a}>`;
+    const cls = ["lk-box", prefix && "lk-box--prefix", multiline && "lk-box--multi", options && "lk-box--prefix lk-box--select"].filter(Boolean).join(" ");
+    return `<div class="lk-field lk-boxfield" data-field="${id}"><div class="${cls}" ${error ? 'data-invalid="true"' : ""}>
+      <label class="lk-box__label" for="${id}">${L.esc(label)}</label>
+      <div class="lk-box__main">${prefix ? `<span class="lk-box__prefix" aria-hidden="true">${L.esc(prefix)}</span>` : ""}${control}</div>
+      ${suffix ? `<div class="lk-box__suffix">${suffix}</div>` : ""}${counter(id, value, max)}
+    </div><div class="lk-field__meta">${fieldMsg(id, error, description)}</div></div>`;
+  };
+  /** Borderless input for a L.rowList row (Instagram "Edit profile" style). */
+  L.rowInput = function ({ id, value = "", type = "text", prefix, placeholder = "", max, multiline, rows = 1, attrs = {} } = {}) {
+    const a = L.attrs({ id, name: id, class: "lk-rowinput", placeholder, "data-box-max": max || null, ...attrs });
+    const control = multiline ? `<textarea rows="${rows}" ${a}>${L.esc(value)}</textarea>` : `<input type="${type}" value="${L.esc(value)}" ${a}>`;
+    return `<span class="lk-rowinput-wrap">${prefix ? `<span class="lk-rowinput__prefix" aria-hidden="true">${L.esc(prefix)}</span>` : ""}${control}${counter(id, value, max)}</span>`;
+  };
+  /** Record rows: label left, value/control right, one line each, hairline separators.
+   *  rows = [{ label, html, id? }] — `id` is the control's id (label gets for=, setFieldError works). */
+  L.rowList = (rows) =>
+    `<div class="lk-rowlist">${rows.map((r) => `<div class="lk-rowlist__row" ${r.id ? `data-field="${r.id}"` : ""}>
+      ${r.id ? `<label class="lk-rowlist__label" for="${r.id}">${L.esc(r.label)}</label>` : `<span class="lk-rowlist__label">${L.esc(r.label)}</span>`}
+      <div class="lk-rowlist__value">${r.html}${r.id ? '<div class="lk-field__meta"></div>' : ""}</div></div>`).join("")}</div>`;
+  /** Footer for sheets/dialogs that edit something: Cancel · Save, equal width. Inside L.modal
+   *  (pass it as `footer`), Cancel closes the dialog; the caller wires Save (`[data-sheet="save"]`). */
+  L.sheetFooter = ({ saveLabel = "Save", cancel = true, form, saveAttrs = {} } = {}) =>
+    `<footer class="modal__footer lk-sheetfoot ${cancel ? "" : "lk-sheetfoot--single"}">${cancel ? L.btn({ label: "Cancel", cls: "lk-sheet__cancel", attrs: { "data-sheet": "cancel" } }) : ""}${L.btn({ label: saveLabel, variant: "primary", cls: "lk-sheet__done", type: form ? "submit" : "button", attrs: { "data-sheet": "save", form, ...saveAttrs } })}</footer>`;
+  // Counters on boxField/rowInput follow typing by themselves.
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.dataset?.boxMax) L.updateCount(el.closest("[data-field]") || document, el.id, el.value.length, Number(el.dataset.boxMax));
+  });
+  // Tapping anywhere in the filled box (not only on the text) focuses its control.
+  document.addEventListener("mousedown", (e) => {
+    const box = e.target.closest?.(".lk-box");
+    if (!box || e.target.closest("input, textarea, select, button, a, .lk-box__suffix")) return;
+    e.preventDefault();
+    L.$(".lk-box__input", box)?.focus();
+  });
+  /** Google's multicolor "G" (outside-world brand mark, not a Linkee icon). */
+  L.googleG = (size = 18) =>
+    `<svg width="${size}" height="${size}" viewBox="0 0 48 48" aria-hidden="true" style="flex-shrink:0"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>`;
+
   // ── HeroUI TextField (Label + Input/TextArea + Description/FieldError) ────
   L.field = function ({ id, label, value = "", placeholder = "", type = "text", description, error, max, multiline, prefix, required, autocomplete, rows = 3, attrs = {}, hideLabel } = {}) {
     const invalid = error ? 'data-invalid="true" aria-invalid="true"' : "";
@@ -90,15 +153,16 @@
     return `<div class="lk-field" data-field="${id}">${head}${control}${meta}</div>`;
   };
   // Re-render only the error/description line of a field (keeps focus while typing).
+  // Works for L.field, L.boxField and L.rowList rows.
   L.setFieldError = function (root, id, error, description) {
     const wrap = L.$(`[data-field="${id}"]`, root);
     if (!wrap) return;
     const ctrl = L.$(`#${CSS.escape(id)}`, wrap);
-    const target = ctrl.closest(".input-group") || ctrl;
+    const target = ctrl.closest(".input-group, .lk-box, .lk-rowlist__row") || ctrl;
     if (error) { ctrl.setAttribute("data-invalid", "true"); ctrl.setAttribute("aria-invalid", "true"); target.setAttribute("data-invalid", "true"); }
     else { ctrl.removeAttribute("data-invalid"); ctrl.removeAttribute("aria-invalid"); target.removeAttribute("data-invalid"); }
     let meta = L.$(".lk-field__meta", wrap);
-    if (!meta) { meta = document.createElement("div"); meta.className = "lk-field__meta"; wrap.appendChild(meta); }
+    if (!meta) { meta = document.createElement("div"); meta.className = "lk-field__meta"; (L.$(".lk-rowlist__value", wrap) || wrap).appendChild(meta); }
     const count = L.$(".lk-field__count", meta);
     meta.innerHTML = error
       ? `<span class="field-error" data-visible="true" role="alert" id="${id}-err">${L.icon("circle-exclamation")}${L.esc(error)}</span>`
@@ -198,11 +262,14 @@
   };
 
   // ── Modal (HeroUI Modal / AlertDialog anatomy) ────────────────────────────
-  // Confirmations, outside-world handoffs, and My Page's editing sheets (cls "lk-sheet": a centered
-  // dialog on desktop, a bottom sheet on phones). `onClose` runs however it closes (button, Esc, backdrop).
+  // Confirmations, outside-world handoffs, and sheets (cls "lk-sheet": a centered dialog on desktop, a
+  // bottom sheet on phones). `onClose` runs however it closes (button, Esc, backdrop).
   let openModal = null;
   L.closeModal = () => { if (openModal) openModal.close(true); };
-  L.modal = function ({ title, description, body = "", icon, tone = "accent", size = "sm", buttons = [], onMount, onClose, cls = "", closeButton = true, dismissable = true } = {}) {
+  // `footer` (raw HTML, e.g. L.sheetFooter()) replaces `buttons`; its [data-sheet="cancel"] closes the dialog.
+  // A modal whose `cls` contains "lk-sheet" lays its buttons out as the equal-width Cancel · Save footer.
+  // `hideTitle` keeps the title for screen readers only.
+  L.modal = function ({ title, description, body = "", icon, tone = "accent", size = "sm", buttons = [], footer, onMount, onClose, cls = "", closeButton = true, dismissable = true, hideTitle } = {}) {
     if (openModal) openModal.close(true);
     const prevFocus = document.activeElement;
     const backdrop = document.createElement("div");
@@ -211,9 +278,9 @@
     const titleId = "m-" + L.uid();
     backdrop.innerHTML = `<div class="modal__container" data-placement="center"><section class="modal__dialog modal__dialog--${size} ${cls}" role="dialog" aria-modal="true" aria-labelledby="${titleId}" tabindex="-1">
       ${dismissable && closeButton ? `<button type="button" class="close-button close-button--default modal__close-trigger" aria-label="Close" data-modal-close>${L.icon("xmark")}</button>` : ""}
-      <header class="modal__header">${icon ? `<div class="lk-modal-icon lk-modal-icon--${tone}">${L.icon(icon, "lk-icon--lg")}</div>` : ""}<h2 class="modal__heading" id="${titleId}">${L.esc(title)}</h2>${description ? `<p class="lk-sub" style="margin:0">${description}</p>` : ""}</header>
+      <header class="modal__header ${hideTitle && !icon && !description ? "lk-vh" : ""}">${icon ? `<div class="lk-modal-icon lk-modal-icon--${tone}">${L.icon(icon, "lk-icon--lg")}</div>` : ""}<h2 class="modal__heading ${hideTitle ? "lk-vh" : ""}" id="${titleId}">${L.esc(title)}</h2>${description ? `<p class="lk-sub" style="margin:0">${description}</p>` : ""}</header>
       ${body ? `<div class="modal__body">${body}</div>` : ""}
-      ${buttons.length ? `<footer class="modal__footer">${buttons.map((b, i) => L.btn({ label: b.label, variant: b.variant || "tertiary", icon: b.icon, iconRight: b.iconRight, cls: b.cls, attrs: { "data-modal-btn": i, ...(b.attrs || {}) } })).join("")}</footer>` : ""}
+      ${footer || (buttons.length ? `<footer class="modal__footer ${/\blk-sheet\b/.test(cls) ? `lk-sheetfoot ${buttons.length === 1 ? "lk-sheetfoot--single" : ""}` : ""}">${buttons.map((b, i) => L.btn({ label: b.label, variant: b.variant || "tertiary", icon: b.icon, iconRight: b.iconRight, cls: b.cls, attrs: { "data-modal-btn": i, ...(b.attrs || {}) } })).join("")}</footer>` : "")}
     </section></div>`;
     document.body.appendChild(backdrop);
     document.body.style.overflow = "hidden";
@@ -243,7 +310,7 @@
     };
     document.addEventListener("keydown", onKey, true);
     backdrop.addEventListener("mousedown", (e) => { if (dismissable && (e.target === backdrop || e.target.classList.contains("modal__container"))) api.close(); });
-    L.$$("[data-modal-close]", dialog).forEach((b) => b.addEventListener("click", () => api.close()));
+    L.$$("[data-modal-close], [data-sheet='cancel']", dialog).forEach((b) => b.addEventListener("click", () => api.close()));
     L.$$("[data-modal-btn]", dialog).forEach((b) =>
       b.addEventListener("click", async () => {
         const spec = buttons[Number(b.dataset.modalBtn)];
@@ -321,72 +388,99 @@
     const p = L.THEMES.find((t) => t.id === theme.preset) || L.THEMES[0];
     // A gradient background reads its first stop as the base color (contrast, status bar tint).
     const base = theme.background ? (theme.background.match(/#[0-9a-f]{6}/i) || [p.base])[0] : p.base;
-    const background = theme.background || p.background;
+    // A template's artwork sits over its own background; a custom background replaces both.
+    const background = theme.background || (p.art ? `url("${p.art}") center top / cover no-repeat, ${p.background}` : p.background);
     let text = theme.text || p.text;
     if (!theme.text && theme.background) text = hexLum(base) < 0.35 ? "#f8fafc" : "#18181b";
     const muted = theme.text || text !== p.text ? `color-mix(in srgb, ${text} 72%, ${base})` : p.muted;
     const accent = theme.accent || (text !== p.text ? text : p.accent);
     const accentText = theme.accent || accent !== p.accent ? (hexLum(accent) < 0.35 ? "#ffffff" : "#18181b") : p.accentText;
-    const radius = (L.SHAPES.find((s) => s.id === theme.buttonShape) || L.SHAPES[0]).radius;
+    const radius = (L.SHAPES.find((s) => s.id === theme.buttonShape) || L.SHAPES.find((s) => s.id === "rounded")).radius;
+    // While the template's own colors are in use, its button details (edge color, hard shadow) apply too.
+    const own = accent === p.accent;
+    const edge = own && p.btnBorder ? p.btnBorder : accent;
+    const shadow = own && p.btnShadow ? p.btnShadow : null;
     const button =
-      theme.buttonFill === "outline" ? { bg: "transparent", fg: text, border: accent }
-      : theme.buttonFill === "soft" ? { bg: `color-mix(in srgb, ${accent} 14%, transparent)`, fg: text, border: "transparent" }
-      : { bg: accent, fg: accentText, border: accent };
-    const font = (L.FONTS.find((f) => f.id === theme.font) || L.FONTS[0]).stack;
-    return { background, base, text, muted, radius, button, font };
+      theme.buttonFill === "outline" ? { bg: "transparent", fg: text, border: edge, shadow }
+      : theme.buttonFill === "soft" ? { bg: `color-mix(in srgb, ${accent} 14%, transparent)`, fg: text, border: "transparent", shadow: null }
+      : { bg: accent, fg: accentText, border: edge, shadow };
+    const f = L.FONTS.find((x) => x.id === theme.font) || L.FONTS[0];
+    return { background, base, text, muted, radius, button, font: f.stack, fontScale: f.scale || 1 };
   };
   // mode: "public" (the live page) · "preview" (inside a phone frame) · "edit" (My Page canvas: the page
-  // is the editor — every part is a tap target with a pencil, and tapping opens its editing sheet).
-  L.bioHTML = function (page, { mode = "preview", flashId, canAdd = true } = {}) {
+  // is the editor — photo, name and bio are typed right on the page; links, + Add and the social icons are
+  // tap targets that My Page turns into inline editors through `editors`) · "thumb" (a template
+  // thumbnail: static markup, no links or headings, safe inside a radio option).
+  // editors (edit mode only): { link(l), add(), socials() } — each returns the inline editor's markup to
+  // draw in place of that part, or nothing to draw the part itself.
+  L.bioHTML = function (page, { mode = "preview", flashId, canAdd = true, badgeHref = "#/", shareUrl, editors = {} } = {}) {
     const t = L.resolveTheme(page.theme);
-    const style = `--bio-bg:${t.background};--bio-base:${t.base};--bio-text:${t.text};--bio-muted:${t.muted};--bio-radius:${t.radius};--bio-btn-bg:${t.button.bg};--bio-btn-text:${t.button.fg};--bio-btn-border:${t.button.border};--bio-font:${t.font}`;
+    const style = `--bio-bg:${t.background};--bio-base:${t.base};--bio-text:${t.text};--bio-muted:${t.muted};--bio-radius:${t.radius};--bio-btn-bg:${t.button.bg};--bio-btn-text:${t.button.fg};--bio-btn-border:${t.button.border};--bio-font:${t.font};--bio-font-scale:${t.fontScale}${t.button.shadow ? `;--bio-btn-shadow:${t.button.shadow}` : ""}`;
     const edit = mode === "edit";
-    const pen = `<span class="lk-pen" aria-hidden="true">${L.icon("pencil")}</span>`;
+    const thumb = mode === "thumb";
     const name = page.displayName.trim() || "Your name";
-    const visible = page.links.filter((l) => (edit || l.visible) && l.title.trim());
+    // The editor shows every link (an untitled one stands in with its address while you edit it).
+    const visible = page.links.filter((l) => edit || (l.visible && l.title.trim())).slice(0, thumb ? 4 : undefined);
     const socialIcons = page.socials
       .filter((s) => s.url.trim())
       .map((s) => {
         const meta = L.SOCIALS.find((x) => x.id === s.platform);
-        return edit
+        return edit || thumb
           ? `<span class="lk-bio__social">${L.icon(meta.icon)}</span>`
           : `<a class="lk-bio__social" href="#" data-bio-social="${s.platform}" aria-label="${L.esc(meta.label)}">${L.icon(meta.icon)}</a>`;
       })
       .join("");
+    // Edit: the icons (or "+ Social icons") and their inline editor share one area; the icons sit in a
+    // slot My Page redraws while the editor stays open.
     const socials = edit
-      ? socialIcons
-        ? `<button type="button" class="lk-bio__socials lk-bio__editable" data-edit="socials" aria-label="Edit social icons">${socialIcons}${pen}</button>`
-        : `<button type="button" class="lk-bio__ghost" data-edit="socials">${L.icon("plus")}Social icons</button>`
+      ? `<div class="lk-bio__socarea" data-soc-area><div class="lk-bio__socslot" data-soc-slot>${socialIcons
+        ? `<button type="button" class="lk-bio__socials lk-bio__editable" data-edit="socials" aria-expanded="${!!editors.socials}" aria-label="Edit social icons">${socialIcons}</button>`
+        : `<button type="button" class="lk-bio__ghost" data-edit="socials" aria-expanded="${!!editors.socials}">${L.icon("plus")}Social icons</button>`}</div>${editors.socials?.() || ""}</div>`
       : socialIcons ? `<div class="lk-bio__socials">${socialIcons}</div>` : "";
     const linkHTML = (l) => edit
-      ? `<button type="button" class="lk-bio__link lk-bio__editable" data-edit-link="${l.id}" ${l.visible ? "" : 'data-hidden="true"'} ${l.id === flashId ? 'data-new="true"' : ""} aria-label="Edit ${L.esc(l.title)}${l.visible ? "" : " (hidden)"}" aria-describedby="reorder-hint">${l.visible ? "" : `<span class="lk-bio__hidden">${L.icon("eye-slash")}<span>Hidden</span></span>`}<span>${L.esc(l.title)}</span>${pen}</button>`
+      ? editors.link?.(l) || `<button type="button" class="lk-bio__link lk-bio__editable" data-link="${l.id}" data-edit-link="${l.id}" ${l.visible ? "" : 'data-hidden="true"'} ${l.id === flashId ? 'data-new="true"' : ""} aria-label="Edit ${L.esc(l.title.trim() || l.url)}${l.visible ? "" : " (hidden)"}" aria-describedby="reorder-hint">${l.visible ? "" : `<span class="lk-bio__hidden">${L.icon("eye-slash")}<span>Hidden</span></span>`}<span>${L.esc(l.title.trim() || l.url)}</span></button>`
+      : thumb ? `<span class="lk-bio__link">${L.esc(l.title)}</span>`
       : `<a class="lk-bio__link" href="#" data-bio-link="${l.id}" ${l.id === flashId ? 'data-new="true"' : ""}>${L.esc(l.title)}</a>`;
-    const add = edit && canAdd ? `<button type="button" class="lk-bio__add" data-edit="add">${L.icon("plus")}Add</button>` : "";
+    const add = edit && canAdd ? editors.add?.() || `<button type="button" class="lk-bio__add" data-edit="add">${L.icon("plus")}Add</button>` : "";
+    const tag = edit || thumb ? "div" : "nav";
     const links = visible.length || add
-      ? `<${edit ? "div" : "nav"} class="lk-bio__links" ${edit ? "data-links" : 'aria-label="Links"'}>${visible.map(linkHTML).join("")}${add}</${edit ? "div" : "nav"}>`
+      ? `<${tag} class="lk-bio__links" ${edit ? "data-links" : thumb ? "" : 'aria-label="Links"'}>${visible.map(linkHTML).join("")}${add}</${tag}>`
       : mode === "preview" ? '<div class="lk-bio__empty">Your links will appear here</div>' : "";
-    // Inside a phone frame the page gets an iOS-style status bar that stays pinned (content scrolls under it).
-    const status = mode === "preview"
-      ? `<div class="lk-bio__status" aria-hidden="true"><span>9:41</span><span class="lk-bio__status-icons"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 11.5 5.6 9a3.4 3.4 0 0 1 4.8 0L8 11.5Zm-4.2-4.3L2.3 5.7a8 8 0 0 1 11.4 0l-1.5 1.5a5.9 5.9 0 0 0-8.4 0ZM.4 3.9-.4 3.1a11 11 0 0 1 16.8 0l-.8.8-.7.7a9.9 9.9 0 0 0-13.8 0l-.7-.7Z"/></svg><svg viewBox="0 0 27 12" width="25" height="12"><rect x=".5" y=".5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="16" height="8" rx="2"/><path d="M24 4v4c.8-.3 1.4-1.1 1.4-2s-.6-1.7-1.4-2Z" opacity=".45"/></svg></span></div>`
-      : "";
+    // Top-right Share, like a real link-in-bio page. Live on the public page; drawn (not a control) elsewhere.
+    const share = mode === "public"
+      ? `<button type="button" class="lk-bio__share" data-bio-share="${L.esc(shareUrl || "")}" aria-label="Share this page">${L.icon("share-nodes")}</button>`
+      : `<span class="lk-bio__share" aria-hidden="true">${L.icon("share-nodes")}</span>`;
     const face = `<span class="lk-bio__avatar">${page.avatar ? `<img src="${page.avatar}" alt="">` : L.esc(L.initials(name))}</span>`;
+    // Edit: the photo opens the file picker (× removes it); name and bio are fields drawn as the page text.
+    const field = (key, value, label, placeholder, max, cls) =>
+      `<div class="lk-bio__fieldwrap"><textarea id="bio-${key}" class="${cls} lk-bio__field" data-edit="${key}" rows="1" maxlength="${max}" placeholder="${placeholder}" aria-label="${label}" autocomplete="off" spellcheck="${key === "bio"}">${L.esc(value)}</textarea><span class="lk-bio__count" data-count="${key}" aria-live="polite"></span></div>`;
     const head = edit
       ? `<div class="lk-bio__head">
-          <button type="button" class="lk-bio__avatar-wrap" data-edit="profile" data-focus="photo" aria-label="Edit photo, name and bio">${face}${pen}</button>
-          <button type="button" class="lk-bio__name lk-bio__tap" data-edit="profile" data-focus="pf-name">${page.displayName.trim() ? L.esc(name) : '<span class="lk-bio__placeholder">Your name</span>'}</button>
-          <button type="button" class="lk-bio__text lk-bio__tap" data-edit="profile" data-focus="pf-bio">${page.bio.trim() ? L.esc(page.bio) : '<span class="lk-bio__placeholder">Add a short bio</span>'}</button></div>`
+          <div class="lk-bio__photo">
+            <button type="button" class="lk-bio__avatar-wrap" data-edit="photo" aria-label="${page.avatar ? "Change photo" : "Add photo"}">${face}</button>
+            ${page.avatar ? `<button type="button" class="lk-bio__photo-x" data-edit="photo-remove" aria-label="Remove photo">${L.icon("xmark")}</button>` : ""}
+          </div>
+          ${field("name", page.displayName, "Name", "Your name", L.LIMITS.nameMax, "lk-bio__name")}
+          ${field("bio", page.bio, "Bio", "Add a short bio", L.LIMITS.bioMax, "lk-bio__text")}</div>`
+      : thumb ? `${face}<div class="lk-bio__name">${L.esc(name)}</div>${page.bio.trim() ? `<div class="lk-bio__text">${L.esc(page.bio)}</div>` : ""}`
       : `${face}<h1 class="lk-bio__name">${L.esc(name)}</h1>${page.bio.trim() ? `<p class="lk-bio__text">${L.esc(page.bio)}</p>` : ""}`;
     // The footer doubles as the invitation: "Get yours like <name>".
     const badgeInner = `<span class="lk-bio__badge-mark">L</span><span>Get yours like <b>${L.esc(name)}</b></span>`;
-    const badge = edit ? `<span class="lk-bio__badge">${badgeInner}</span>` : `<a class="lk-bio__badge" href="#/" data-bio-badge>${badgeInner}</a>`;
-    return `<div class="lk-bio ${mode === "public" ? "lk-bio--page" : mode === "edit" ? "lk-bio--edit" : "lk-bio--phone"}" style="${L.esc(style)}">${status}<div class="lk-bio__inner">
+    const badge = edit || thumb ? `<span class="lk-bio__badge">${badgeInner}</span>` : `<a class="lk-bio__badge" href="${L.esc(badgeHref)}" data-bio-badge>${badgeInner}</a>`;
+    const cls = mode === "public" ? "lk-bio--page" : `lk-bio--phone${edit ? " lk-bio--edit" : thumb ? " lk-bio--thumb" : ""}`;
+    return `<div class="lk-bio ${cls}" style="${L.esc(style)}"><div class="lk-bio__inner">
+      ${share}
       ${head}
       ${links}
       ${socials}
       <div class="lk-bio__foot">${badge}</div>
     </div></div>`;
   };
-  L.phone = (inner, cls = "") => `<div class="lk-phone ${cls}"><div class="lk-phone__screen" data-phone-screen>${inner}</div><span class="lk-phone__home" aria-hidden="true"></span></div>`;
+  // Real phone ratio: the page is laid out at a logical 375×812 and scaled (CSS zoom) into a light,
+  // frosted page card (no device bezel, notch or status bar), so every preview is an exact miniature of
+  // what a visitor sees at 375px (same line breaks); the content scrolls inside the card. `scale`
+  // overrides the size class (default .752 → 300px wide).
+  L.phone = (inner, cls = "", { scale } = {}) => `<div class="lk-phone ${cls}"${scale ? ` style="--phone-scale:${scale}"` : ""}><div class="lk-phone__screen" data-phone-screen>${inner}</div></div>`;
 
   // ── Validation helpers (mirror production rules) ──────────────────────────
   L.normalizeUrl = (raw) => {

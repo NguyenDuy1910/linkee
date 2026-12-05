@@ -1,72 +1,84 @@
+import { EyeSlash, Pencil } from "@gravity-ui/icons";
+import { buttonVariants, Chip } from "@heroui/react";
 import type { Metadata, Viewport } from "next";
-import { notFound } from "next/navigation";
+import NextLink from "next/link";
 import { cache } from "react";
-import { BioPageView } from "@/components/bio/bio-page-view";
-import { isReservedSlug, parseStoredSocialLinks, parseStoredTheme, resolveTheme } from "@/lib/bio";
-import { db } from "@/lib/db";
-import { env } from "@/lib/env";
+import { BioPage } from "@/components/bio/bio-page";
+import { UnavailablePage, UnclaimedPage } from "@/components/public/page-states";
+import { ShareButton } from "@/components/public/share-button";
+import { ViewBeacon } from "@/components/public/view-beacon";
+import { resolveTheme } from "@/lib/bio";
+import { checkUsername } from "@/lib/data/accounts";
+import { getPublicPage } from "@/lib/data/pages";
+import { getCurrentUser } from "@/lib/data/session";
 
-const getPublishedPage = cache(async (rawSlug: string) => {
-  const slug = rawSlug.toLowerCase();
-  if (slug.length > 30 || isReservedSlug(slug)) return null;
-  const page = await db.bioPage.findUnique({
-    where: { slug },
-    select: {
-      slug: true,
-      displayName: true,
-      bio: true,
-      theme: true,
-      socialLinks: true,
-      published: true,
-      avatar: { select: { storageKey: true } },
-      links: { where: { isActive: true }, orderBy: { position: "asc" }, select: { id: true, title: true, url: true } },
-    },
-  });
-  return page?.published ? page : null;
+const appUrl = () => process.env.APP_URL ?? "http://localhost:3000";
+
+/** What linkee.bio/<slug> shows to the current viewer. */
+const resolve = cache(async (rawSlug: string) => {
+  const slug = decodeURIComponent(rawSlug).trim().toLowerCase();
+  const r = await getPublicPage(slug);
+  if (r.status === "unclaimed") return (await checkUsername(slug)).available ? ({ kind: "unclaimed", slug } as const) : ({ kind: "unavailable" } as const);
+  const viewer = await getCurrentUser();
+  const own = viewer?.id === r.userId;
+  if (r.status === "hidden" && !own) return { kind: "unavailable", hidden: true } as const;
+  return { kind: "page", page: r.page, username: r.username, own, hidden: r.status === "hidden" } as const;
 });
 
 export async function generateMetadata({ params }: PageProps<"/[slug]">): Promise<Metadata> {
-  const page = await getPublishedPage((await params).slug);
-  if (!page) return { title: "Page not found", robots: { index: false } };
-  const base = env().APP_URL;
-  const description = page.bio.trim() || `${page.displayName} on Linkee`;
-  const image = page.avatar ? `${base}/media/${page.avatar.storageKey}` : undefined;
+  const r = await resolve((await params).slug);
+  if (r.kind === "unclaimed") return { title: { absolute: `linkee.bio/${r.slug} isn't taken yet | Linkee` }, robots: { index: false } };
+  if (r.kind !== "page") return { title: { absolute: "This page isn't available | Linkee" }, robots: { index: false } };
+  const url = `${appUrl()}/${r.username}`;
+  const name = r.page.displayName || r.username;
+  const description = r.page.bio.trim() || `${name} on Linkee`;
   return {
-    title: { absolute: `${page.displayName} | Linkee` },
+    title: { absolute: `${name} | Linkee` },
     description,
-    alternates: { canonical: `${base}/${page.slug}` },
-    openGraph: {
-      type: "profile",
-      title: page.displayName,
-      description,
-      url: `${base}/${page.slug}`,
-      images: image ? [{ url: image, width: 400, height: 400, alt: page.displayName }] : undefined,
-    },
-    twitter: { card: "summary", title: page.displayName, description, images: image ? [image] : undefined },
+    alternates: { canonical: url },
+    robots: r.hidden ? { index: false } : undefined,
+    openGraph: { type: "profile", title: name, description, url },
+    twitter: { card: "summary", title: name, description },
   };
 }
 
 export async function generateViewport({ params }: PageProps<"/[slug]">): Promise<Viewport> {
-  const page = await getPublishedPage((await params).slug);
-  return page ? { themeColor: resolveTheme(parseStoredTheme(page.theme)).baseColor } : {};
+  const r = await resolve((await params).slug);
+  return r.kind === "page" ? { themeColor: resolveTheme(r.page.theme).baseColor } : {};
 }
 
-export default async function PublicBioPage({ params }: PageProps<"/[slug]">) {
-  const page = await getPublishedPage((await params).slug);
-  if (!page) notFound();
+export default async function PublicPage({ params }: PageProps<"/[slug]">) {
+  const r = await resolve((await params).slug);
+  if (r.kind === "unclaimed") return <UnclaimedPage username={r.slug} />;
+  if (r.kind === "unavailable") return <UnavailablePage hidden={r.hidden} />;
+  // Views are counted by the beacon (after the page is shown), not while rendering.
 
   return (
-    <BioPageView
-      className="min-h-dvh"
-      page={{
-        displayName: page.displayName,
-        bio: page.bio,
-        avatarUrl: page.avatar ? `/media/${page.avatar.storageKey}` : null,
-        theme: parseStoredTheme(page.theme),
-        socialLinks: parseStoredSocialLinks(page.socialLinks),
-        links: page.links,
-      }}
-      linkHref={(link) => `/go/${link.id}`}
-    />
+    <div className="lk-public">
+      <main id="main">
+        <BioPage
+          page={r.page}
+          mode="public"
+          share={<ShareButton url={`${appUrl()}/${r.username}`} />}
+          badgeHref={`/signup?ref=${encodeURIComponent(r.username)}`}
+          linkHref={(link) => `/go/${link.id}`}
+        />
+      </main>
+      {r.own || r.hidden ? null : <ViewBeacon username={r.username} />}
+      {r.own ? (
+        <div className="lk-public__owner">
+          {r.hidden ? (
+            <Chip color="warning" variant="soft">
+              <EyeSlash aria-hidden />
+              <Chip.Label>Hidden — only you can see this</Chip.Label>
+            </Chip>
+          ) : null}
+          <NextLink href="/dashboard/my-page" className={buttonVariants({ variant: "tertiary", size: "sm" })}>
+            <Pencil aria-hidden />
+            Edit page
+          </NextLink>
+        </div>
+      ) : null}
+    </div>
   );
 }

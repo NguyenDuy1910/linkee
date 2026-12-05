@@ -1,12 +1,34 @@
 # Linkee
 
+## Run it locally
+
+```bash
+npm ci
+cp .env.example .env               # fill AUTH_SECRET + TOKEN_ENCRYPTION_KEY (openssl rand -base64 32)
+docker compose up -d db            # Postgres 16 on POSTGRES_PORT (default 5432)
+npm run db:migrate                 # prisma migrate deploy
+npm run dev                        # http://localhost:3000 (also starts the job worker)
+```
+
+- Sign up with email works with only the core variables. **Continue with Google** needs
+  `GOOGLE_CLIENT_ID/SECRET`; **Continue with Instagram**, Comments, Automations and New post need the
+  Meta app below; AI drafts and Auto-reply need `OPENAI_API_KEY`. Buttons for providers that
+  aren't configured are hidden.
+- Plans: everyone starts on Free. `npm run plan:set -- <email or username> PRO` switches a plan.
+- Meta must reach the app over public HTTPS for webhooks and media publishing: use a tunnel
+  (e.g. `cloudflared tunnel --url http://localhost:3000`) and set `APP_URL` to it.
+- Code map: the UI only talks to `lib/data/*` (domain types in `lib/data/types.ts`) and Server
+  Functions in `app/actions/*`. `lib/data/*` is the backend facade over Prisma (`lib/db.ts`), Meta
+  (`lib/social/*`), OpenAI (`lib/ai/*`), media on disk (`lib/media.ts`) and the Postgres job
+  queue (`lib/jobs.ts`, `lib/worker.ts`, started from `instrumentation.ts`).
+- The approved UX spec is `ux_preview/` (open `ux_preview/ux-preview.html`).
+
 ## Setup Instagram + Facebook
 
 Links:
 
 - Meta apps: <https://developers.facebook.com/apps>
-- Instagram API with Instagram Login: <https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login>
-- Instagram business login: <https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login>
+- Instagram API with Unified Login: <https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-unified-login/authentication>
 - Instagram webhooks: <https://developers.facebook.com/docs/instagram-platform/webhooks>
 - Facebook Login for Business: <https://developers.facebook.com/docs/facebook-login/facebook-login-for-business>
 - App Review: <https://developers.facebook.com/docs/app-review>
@@ -18,17 +40,32 @@ Flow:
 1. Create a **Business** app in Meta apps. In *App settings → Basic*, fill in the App domain,
    Privacy Policy URL and Data deletion URL, then copy the App ID/secret into
    `META_APP_ID` / `META_APP_SECRET`.
-2. Add **Instagram → API setup with Instagram login**. Copy the Instagram app ID/secret into
-   `INSTAGRAM_APP_ID` / `INSTAGRAM_APP_SECRET`. They are different from the Facebook ones.
-   Add the redirect URI `${APP_URL}/api/social/instagram/callback`.
-3. Set up **Webhooks** in the Instagram product with callback `${APP_URL}/api/webhooks/instagram`,
-   verify token = `META_WEBHOOK_VERIFY_TOKEN`, and subscribe the `comments` field.
-4. Add **Facebook Login for Business** with redirect URI `${APP_URL}/api/social/facebook/callback`.
+2. Add **Instagram → API setup with Unified Login** and create a **Facebook Login for Business
+   configuration**: token type *Business Integration System User access token* with expiration
+   *Never*, assets *Instagram accounts*, permissions `instagram_basic`, `instagram_manage_comments`,
+   `instagram_content_publish`, `instagram_manage_messages`. Copy its Configuration ID into
+   `INSTAGRAM_CONFIG_ID` (Unified Login uses `META_APP_ID` / `META_APP_SECRET`). In *Facebook Login for
+   Business → Settings*, add the Valid OAuth Redirect URI `${APP_URL}/api/social/instagram/callback`
+   (used for both **Continue with Instagram** and **Connect Instagram**).
+3. Set up **Webhooks** for the *Instagram* object with callback `${APP_URL}/api/webhooks/instagram`,
+   verify token = `META_WEBHOOK_VERIFY_TOKEN`, and subscribe the `comments` and `messages` fields
+   (comments feed Comments / Automations / Auto-reply; messages show replies to your DMs). Linkee
+   subscribes each connected account (`/<IG_ID>/subscribed_apps`); payloads are signed with
+   `META_APP_SECRET`.
+4. Add the Valid OAuth Redirect URI `${APP_URL}/api/social/facebook/callback` too (Facebook Pages).
 5. Set `APP_URL` to the public HTTPS domain and deploy. Meta must be able to reach
    `/api/webhooks/instagram` and `/media/*` without a login.
 6. Test in Development mode: add the Instagram/Facebook test accounts under *App roles*, then in
-   Linkee use *Settings → Connect Instagram / Facebook Page*, then *Inbox → Refresh*.
+   Linkee use *Settings → Connect Instagram / Connect Facebook Page*; existing comments arrive in
+   *Comments* within a minute (or press *Check for new comments*). One Unified Login can share several
+   Instagram accounts; each becomes its own connection (within the plan's limit).
 7. Go live: complete Business verification, request **Advanced Access** in App Review for
-   `instagram_business_basic`, `instagram_business_manage_comments`,
-   `instagram_business_content_publish`, `pages_show_list`, `pages_read_engagement`,
-   `pages_manage_posts` and `publish_video`, then switch the app to **Live**.
+   `instagram_basic`, `instagram_manage_comments`, `instagram_content_publish`,
+   `instagram_manage_messages`, `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` and
+   `publish_video`, then switch the app to **Live**.
+
+## Setup Google sign-in
+
+1. Google Cloud console → *APIs & Services → Credentials → Create OAuth client ID* (Web application).
+2. Authorized redirect URI: `${APP_URL}/api/auth/google/callback`.
+3. Copy the client ID/secret into `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.

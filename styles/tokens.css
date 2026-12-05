@@ -1,0 +1,55 @@
+/* tokens — owner: Shell (design tokens, fonts, base elements). Ported from ux_preview/styles/app.css. */
+
+/* HeroUI defines its tokens in @layer base; these unlayered values win. */
+:root {
+  --accent: oklch(0.52 0.2 277);
+  --accent-foreground: #ffffff; /* primary buttons: accent background, white text — everywhere */
+  --focus: var(--accent);
+  --radius: 0.625rem;
+
+  /* One product font (Geologica, loaded by next/font in app/layout.tsx). Creator page fonts are the
+     --font-page-* variables set on <html>; only lib/bio.ts FONTS uses them. */
+  --font-sans: var(--font-geologica), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --default-font-family: var(--font-sans);
+  --default-mono-font-family: var(--font-mono);
+
+  /* Layout tokens (4px grid) */
+  --lk-topbar-h: 56px;
+  --lk-content-max: 1160px;
+  --lk-gutter: 24px;
+  --lk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lk-ring: 0 0 0 2px var(--background), 0 0 0 4px var(--focus);
+}
+@media (max-width: 767px) {
+  :root { --lk-gutter: 16px; }
+}
+
+/* No global smooth scrolling: route changes, focus and keyboard scrolling stay instant. Smooth scrolling
+   is opted into per call (scrollIntoView({ behavior: "smooth" })) where it helps. */
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-feature-settings: normal;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+button, input, select, textarea, optgroup { font-family: inherit; }
+a { color: inherit; }
+::selection { background: color-mix(in oklab, var(--accent) 22%, transparent); }
+/* Programmatic focus targets (tabindex="-1": dialogs, menus, page headings) get no ring. */
+:where(a, button, [tabindex]:not([tabindex="-1"])):focus-visible { outline: none; box-shadow: var(--lk-ring); border-radius: 8px; }
+
+/* Primary = accent background + white text, the same component everywhere (links styled as buttons too). */
+.button.button--primary { --button-fg: var(--accent-foreground); color: var(--accent-foreground); }
+a.button.button--primary:hover, a.button.button--primary:visited { color: var(--accent-foreground); }
+
+@keyframes lk-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes lk-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes lk-highlight { from { background: color-mix(in oklab, var(--accent) 10%, var(--surface)); } to { background: var(--surface); } }
+@keyframes lk-rotate { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lk-anim { animation: none !important; } }

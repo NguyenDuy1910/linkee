@@ -14,43 +14,92 @@ enum Plan {
   PRO
 }
 
-model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String?
-  passwordHash String
-  plan         Plan     @default(FREE)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+enum SignUpMethod {
+  EMAIL
+  GOOGLE
+  INSTAGRAM
+}
 
+model User {
+  id           String       @id @default(cuid())
+  /// Null for accounts created with Instagram (Instagram shares no email).
+  email        String?      @unique
+  name         String?
+  /// Null for Google / Instagram accounts without a password.
+  passwordHash String?
+  /// Google OpenID `sub`; set when the account signed in with Google.
+  googleSub    String?      @unique
+  plan         Plan         @default(FREE)
+  signUpMethod SignUpMethod @default(EMAIL)
+  /// The creator whose referral link (or page badge) brought this user.
+  referredById String?
+  /// Null until onboarding is finished or skipped.
+  onboardedAt  DateTime?
+  /// True once, right after onboarding: My Page shows the welcome notice.
+  showWelcome  Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  referredBy     User?           @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals      User[]          @relation("Referrals")
+  sessions       Session[]
   bioPage        BioPage?
   socialAccounts SocialAccount[]
   mediaAssets    MediaAsset[]
   posts          Post[]
   aiSettings     AiSettings?
   aiUsage        AiUsage[]
+  conversations  Conversation[]
+  automations    Automation[]
+
+  @@index([referredById])
+}
+
+/// Signed-in browser. The cookie holds a random token; only its SHA-256 is stored.
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // ───────────────────────────── Link in bio ─────────────────────────────
 
+/// The live page at linkee.bio/<slug>. Live content is relational (links keep stable ids for
+/// Analytics); the unpublished My Page edits live in `draft` as a PageContent JSON.
 model BioPage {
-  id            String   @id @default(cuid())
-  userId        String   @unique
-  slug          String   @unique
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  /// Username (linkee.bio/<slug>)
+  slug          String    @unique
   displayName   String
-  bio           String   @default("")
+  bio           String    @default("")
+  /// The uploaded photo behind `avatarUrl` (kept so media cleanup never deletes it).
   avatarMediaId String?
+  /// Live profile photo URL (`/media/<key>` or an external URL); null = initials.
+  avatarUrl     String?
   /// Validated by lib/bio.ts `themeSchema`
   theme         Json
   /// [{ platform, url }] validated by lib/bio.ts `socialLinksSchema`
-  socialLinks   Json     @default("[]")
-  published     Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  socialLinks   Json      @default("[]")
+  /// "Public page" switch in Settings › Account
+  isPublic      Boolean   @default(true) @map("published")
+  /// Unpublished My Page edits (PageContent); null when nothing is unpublished.
+  draft         Json?
+  /// When `draft` started to differ from the live page.
+  draftAt       DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  user   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  avatar MediaAsset? @relation("BioAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatar MediaAsset?   @relation("BioAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
   links  BioLink[]
+  stats  PageDayStat[]
 }
 
 model BioLink {
@@ -59,14 +108,40 @@ model BioLink {
   title     String
   url       String
   position  Int
+  /// "Show on page"
   isActive  Boolean  @default(true)
+  /// All-time clicks
   clicks    Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  page BioPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  page  BioPage       @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  stats LinkDayStat[]
 
   @@index([pageId, position])
+}
+
+/// Page views and link clicks per UTC day (Analytics).
+model PageDayStat {
+  pageId String
+  /// UTC calendar day
+  day    DateTime @db.Date
+  views  Int      @default(0)
+  clicks Int      @default(0)
+
+  page BioPage @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@id([pageId, day])
+}
+
+model LinkDayStat {
+  linkId String
+  day    DateTime @db.Date
+  clicks Int      @default(0)
+
+  link BioLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+
+  @@id([linkId, day])
 }
 
 // ───────────────────────────── Social accounts ─────────────────────────────
@@ -105,13 +180,97 @@ model SocialAccount {
   createdAt          DateTime         @default(now())
   updatedAt          DateTime         @updatedAt
 
-  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  comments    InstagramComment[]
-  postTargets PostTarget[]
-  aiUsage     AiUsage[]
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments      InstagramComment[]
+  postTargets   PostTarget[]
+  aiUsage       AiUsage[]
+  conversations Conversation[]
 
   @@unique([provider, providerAccountId])
   @@index([userId])
+}
+
+// ───────────────────────────── Comments (one conversation per person per post) ─────────────────────────────
+
+enum ConvoCategory {
+  INTERESTED
+  QUESTIONS
+  FEEDBACK
+  OTHER
+}
+
+enum ConvoStatus {
+  WAITING
+  REPLIED
+  SENT_DM
+  SKIPPED
+}
+
+/// One person on one post: their comments (InstagramComment), DMs (DirectMessage) and your
+/// replies (CommentReply), shown nested in Comments.
+model Conversation {
+  id                String        @id @default(cuid())
+  userId            String
+  socialAccountId   String
+  postId            String
+  /// Commenter's Instagram id when known, else their username: one conversation per person.
+  personKey         String
+  personUsername    String
+  /// Instagram-scoped id for DMs (returned by the first private reply / incoming DM).
+  dmRecipientId     String?
+  category          ConvoCategory @default(OTHER)
+  /// The classifier's answer, so Undo after a manual change can restore it.
+  aiCategory        ConvoCategory @default(OTHER)
+  categoryByYou     Boolean       @default(false)
+  status            ConvoStatus   @default(WAITING)
+  unread            Boolean       @default(true)
+  publicDraft       String?
+  publicDraftFromAi Boolean       @default(false)
+  dmDraft           String?
+  dmDraftFromAi     Boolean       @default(false)
+  /// Newest event; Comments lists conversations by it.
+  lastActivityAt    DateTime      @default(now())
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  socialAccount  SocialAccount      @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  post           Post               @relation(fields: [postId], references: [id], onDelete: Cascade)
+  comments       InstagramComment[]
+  directMessages DirectMessage[]
+
+  @@unique([postId, personKey])
+  @@index([userId, status, lastActivityAt])
+  @@index([socialAccountId, dmRecipientId])
+}
+
+enum MessageDirection {
+  IN
+  OUT
+}
+
+/// Instagram DMs with a commenter. OUT messages to a comment are Private Replies (one per comment,
+/// within 7 days); later ones need the person to have messaged within 24 hours.
+model DirectMessage {
+  id               String           @id @default(cuid())
+  conversationId   String
+  direction        MessageDirection
+  text             String
+  /// OUT only: who wrote it.
+  source           ReplySource?
+  linkTitle        String?
+  linkUrl          String?
+  /// OUT only: the comment this private reply answered.
+  replyToCommentId String?
+  automationId     String?
+  remoteMessageId  String?          @unique
+  sentAt           DateTime         @default(now())
+  createdAt        DateTime         @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  automation   Automation?  @relation(fields: [automationId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, sentAt])
 }
 
 // ───────────────────────────── Instagram comments & replies ─────────────────────────────
@@ -125,6 +284,7 @@ enum CommentStatus {
 model InstagramComment {
   id                String        @id @default(cuid())
   socialAccountId   String
+  conversationId    String?
   igCommentId       String        @unique
   igMediaId         String
   parentIgCommentId String?
@@ -142,16 +302,19 @@ model InstagramComment {
   updatedAt         DateTime      @updatedAt
 
   socialAccount SocialAccount  @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  conversation  Conversation?  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   replies       CommentReply[]
   aiUsage       AiUsage[]
 
   @@index([socialAccountId, status, commentedAt])
+  @@index([conversationId, commentedAt])
 }
 
 enum ReplySource {
   AI
   MANUAL
   AUTO
+  AUTOMATION
 }
 
 enum ReplyStatus {
@@ -169,13 +332,15 @@ model CommentReply {
   /// Hash of the AI settings that produced this suggestion (cache key).
   settingsKey   String?
   model         String?
+  automationId  String?
   remoteReplyId String?     @unique
   error         String?
   sentAt        DateTime?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  comment InstagramComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  comment    InstagramComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  automation Automation?      @relation(fields: [automationId], references: [id], onDelete: SetNull)
 
   @@index([commentId, createdAt])
 }
@@ -204,6 +369,40 @@ model AiSettings {
 enum AiPurpose {
   SUGGESTION
   AUTO_REPLY
+  /// Intent label (Interested / Questions / Feedback / Other) for a new comment
+  CLASSIFY
+}
+
+// ───────────────────────────── Automations (Comment to DM) ─────────────────────────────
+
+model Automation {
+  id        String    @id @default(cuid())
+  userId    String
+  name      String
+  /// Upper-case, whole-word, case-insensitive match (lib/data/automation-rules.ts)
+  keywords  String[]
+  /// True = every post; false = only `postIds` (Post.id)
+  anyPost   Boolean   @default(true)
+  postIds   String[]  @default([])
+  /// Public reply versions (one picked at random); empty = no public reply
+  replies   String[]  @default([])
+  dm        String
+  linkTitle String?
+  linkUrl   String?
+  on        Boolean   @default(true)
+  triggered Int       @default(0)
+  dmsSent   Int       @default(0)
+  clicks    Int       @default(0)
+  /// Deleted (Undo restores it); purged by the daily cleanup.
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  commentReplies CommentReply[]
+  directMessages DirectMessage[]
+
+  @@index([userId, deletedAt])
 }
 
 model AiUsage {
@@ -260,20 +459,33 @@ enum PostStatus {
   SUBMITTED
 }
 
+enum PostSource {
+  /// Created in New post
+  LINKEE
+  /// An Instagram post that wasn't published from Linkee (brought in by its comments)
+  INSTAGRAM
+}
+
 model Post {
-  id          String     @id @default(cuid())
-  userId      String
-  caption     String     @default("")
-  status      PostStatus @default(DRAFT)
-  submittedAt DateTime?
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id                 String     @id @default(cuid())
+  userId             String
+  source             PostSource @default(LINKEE)
+  caption            String     @default("")
+  status             PostStatus @default(DRAFT)
+  /// New post draft: the connection ids picked as destinations.
+  draftDestinations  String[]   @default([])
+  /// Instagram-sourced posts: the cover image URL from Instagram.
+  remoteThumbnailUrl String?
+  submittedAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
-  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  media   PostMedia[]
-  targets PostTarget[]
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  media         PostMedia[]
+  targets       PostTarget[]
+  conversations Conversation[]
 
-  @@index([userId, createdAt])
+  @@index([userId, status, createdAt])
 }
 
 model PostMedia {
@@ -292,6 +504,8 @@ enum TargetStatus {
   PUBLISHING
   PUBLISHED
   FAILED
+  /// Instagram/Facebook didn't confirm in time; the creator checks their profile.
+  UNCONFIRMED
 }
 
 model PostTarget {
@@ -316,7 +530,7 @@ model PostTarget {
   socialAccount SocialAccount? @relation(fields: [socialAccountId], references: [id], onDelete: SetNull)
 
   @@unique([postId, socialAccountId])
-  @@index([socialAccountId])
+  @@index([socialAccountId, remotePostId])
 }
 
 // ───────────────────────────── Background jobs ─────────────────────────────

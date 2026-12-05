@@ -17,7 +17,6 @@ export default defineConfig({
       TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
       DATABASE_URL: "postgresql://unused:unused@localhost:1/unused",
       APP_URL: "https://linkee.test",
-      INSTAGRAM_APP_SECRET: "ig-test-secret",
       META_APP_SECRET: "fb-test-secret",
     },
   },

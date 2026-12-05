@@ -1,0 +1,29 @@
+/* auth — sign up, log in. Ported from ux_preview/styles/app.css. */
+
+/* ── Auth ──────────────────────────────────────────────────────────────────── */
+.lk-auth { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+.lk-auth__top { padding: 20px var(--lk-gutter); display: flex; justify-content: space-between; align-items: center; }
+.lk-auth__body { display: grid; place-items: center; padding: 24px var(--lk-gutter) 48px; }
+.lk-auth__card { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 24px; }
+.lk-auth__card .lk-h1 { font-size: 24px; }
+.lk-auth__foot { text-align: center; padding: 0 0 32px; font-size: 13px; color: var(--muted); }
+.lk-auth__foot a, .lk-textlink { color: var(--foreground); font-weight: 500; text-decoration: underline; text-decoration-color: var(--border-tertiary); text-underline-offset: 3px; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
+.lk-auth__foot a:hover, .lk-textlink:hover { text-decoration-color: currentColor; }
+.lk-auth__providers { display: flex; flex-direction: column; gap: 10px; }
+.lk-auth__provider { gap: 10px; }
+.lk-auth__ig { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; color: var(--accent-foreground); }
+.lk-auth__ig svg { width: 13px; height: 13px; }
+.lk-auth__or { display: flex; align-items: center; gap: 12px; margin: -6px 0; font-size: 13px; color: var(--muted); }
+.lk-auth__or::before, .lk-auth__or::after { content: ""; flex: 1; height: 1px; background: var(--separator); }
+.lk-auth__form { display: flex; flex-direction: column; gap: 20px; }
+.lk-auth__fields { display: flex; flex-direction: column; gap: 12px; }
+.lk-auth__legal { margin: -8px 0 0; text-align: center; }
+.lk-auth__legal a { color: inherit; }
+.lk-auth__invite { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.lk-auth__invite svg { width: 14px; height: 14px; }
+.lk-auth__invite b { color: var(--foreground); font-weight: 600; }
+.lk-auth__handoff { display: flex; align-items: center; gap: 8px; margin: -8px 0 0; font-size: 14px; color: var(--success-soft-foreground); }
+.lk-auth__handoff svg { width: 16px; height: 16px; flex: none; }
+.lk-ok { display: inline-flex; align-items: center; gap: 4px; color: var(--success-soft-foreground); }
+.lk-ok svg { width: 12px; height: 12px; }
+.lk-avail { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }

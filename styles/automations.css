@@ -1,0 +1,84 @@
+/* automations — owner: Workspace. Ported from ux_preview/styles/app.css. */
+.lk-auto__desc { margin: -4px 0 12px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+.lk-auto__note { margin: 8px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.lk-auto__hint { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; padding: 0 2px; }
+.lk-auto__label { font-size: 13px; font-weight: 600; color: var(--foreground); }
+.lk-auto__field { display: flex; flex-direction: column; gap: 8px; }
+.lk-auto__form { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+.lk-auto__banner { margin-bottom: 12px; }
+.lk-auto__empty { padding: 18px 20px; }
+.lk-auto__error { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--danger); }
+.lk-chiprow { display: flex; flex-wrap: wrap; gap: 6px; }
+.lk-tag-chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border-radius: 99px; background: var(--default); font-size: 13px; }
+.lk-tag-chip button { width: 20px; height: 20px; border-radius: 99px; border: 0; background: none; display: grid; place-items: center; cursor: pointer; color: var(--muted); }
+.lk-tag-chip button:hover { background: var(--default-hover); color: var(--foreground); }
+.lk-tag-chip button svg { width: 12px; height: 12px; }
+.lk-usage { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.lk-meter { display: flex; flex-direction: column; gap: 8px; }
+.lk-meter__head { display: flex; justify-content: space-between; font-size: 13px; }
+.lk-meter__track { height: 6px; border-radius: 6px; background: var(--default); overflow: hidden; }
+.lk-meter__fill { height: 100%; border-radius: 6px; background: var(--accent); }
+@media (max-width: 560px) { .lk-usage { grid-template-columns: 1fr; } }
+.lk-autorow { display: flex; align-items: center; gap: 12px; padding: 6px 20px 6px 8px; border-top: 1px solid var(--separator); }
+.lk-autorow:first-child { border-top: 0; }
+.lk-autorow__main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; font: inherit; color: var(--foreground); text-align: left; cursor: pointer; }
+.lk-autorow__main:hover { background: var(--default); }
+.lk-autorow__main:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.lk-autorow__name { font-size: 14.5px; font-weight: 600; }
+.lk-autorow__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.lk-kw { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-soft-foreground); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
+.lk-autorow__stats { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); }
+.lk-autorow__stat b { color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lk-auto__locked > * { padding: 16px 20px; border-top: 1px solid var(--separator); }
+.lk-auto__locked > :first-child { border-top: 0; padding-top: 20px; }
+.lk-auto__lockhead { display: flex; align-items: center; gap: 14px; }
+.lk-auto__lockicon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; background: var(--accent-soft); color: var(--accent); }
+.lk-auto__lockicon svg { width: 22px; height: 22px; }
+.lk-auto__locktitle { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.015em; }
+.lk-auto__lockrow { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; align-items: start; }
+.lk-auto__lockrow > svg { color: var(--muted); margin-top: 3px; }
+.lk-auto__lockrow p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+/* Automation editor: form on the left, live Instagram preview on the right (stacked on phones) */
+@media (min-width: 768px) { .modal__dialog.lk-sheet--automation { width: min(880px, calc(100vw - 32px)); max-width: none; } }
+.lk-autoed { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.lk-autoed__form { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.lk-autoed__preview { position: sticky; top: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.lk-autoed__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lk-autoed__variant { display: flex; align-items: center; gap: 4px; }
+.lk-autoed__variant > *:first-child { flex: 1; min-width: 0; }
+.lk-autoed__delete { align-self: flex-start; }
+.lk-autoed__posts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.lk-autopost { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 6px; border: 0; border-radius: 12px; background: var(--default); font: inherit; font-size: 12.5px; line-height: 1.35; color: var(--foreground); text-align: left; cursor: pointer; box-shadow: inset 0 0 0 1.5px transparent; }
+.lk-autopost img, .lk-autopost__ph { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--default-hover); }
+.lk-autopost span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lk-autopost__tick { position: absolute; top: -6px; right: -6px; color: var(--accent); background: var(--surface); border-radius: 99px; display: none; }
+.lk-autopost[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.lk-autopost[aria-pressed="true"] .lk-autopost__tick { display: block; }
+.lk-autopost:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lk-igthread { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 24px; background: var(--default); }
+.lk-igc { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; font-size: 13px; line-height: 1.4; }
+.lk-igc--nested { margin-left: 42px; }
+.lk-igc__body p { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
+.lk-igc__time, .lk-igc__act { color: var(--muted); font-size: 12px; }
+.lk-igc__act { display: inline-block; margin-top: 4px; font-weight: 500; }
+.lk-igc__like { color: var(--muted); margin-top: 4px; width: 14px; height: 14px; }
+.lk-igdm { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 20px; border: 1px solid var(--separator); background: var(--surface); }
+.lk-igdm__head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.lk-igdm__bubble { align-self: flex-end; max-width: 88%; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 18px 18px 4px 18px; background: var(--accent); color: var(--accent-foreground); font-size: 13px; line-height: 1.4; }
+.lk-igdm__bubble p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.lk-igdm__empty { opacity: 0.75; }
+.lk-igdm__btn { display: block; padding: 7px 10px; border-radius: 10px; background: var(--accent-foreground); color: var(--accent); font-weight: 600; text-align: center; }
+.lk-av { display: inline-grid; place-items: center; border-radius: 99px; background: var(--default-hover); color: var(--foreground); font-weight: 600; overflow: hidden; flex-shrink: 0; }
+.lk-av img { width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 767px) {
+  .lk-autoed { grid-template-columns: 1fr; }
+  .lk-autoed__preview { position: static; }
+  .lk-autoed__pair { grid-template-columns: 1fr; }
+  .lk-autorow { padding-right: 16px; }
+}
+/* Language: HeroUI Select styled as a filled box with the label inside (like BoxField) */
+.lk-boxselect { position: relative; }
+.lk-boxselect > .label { position: absolute; left: 14px; top: 8px; z-index: 1; margin: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); pointer-events: none; }
+.lk-boxselect .select__trigger { min-height: 56px; padding: 24px 14px 7px; border-radius: 14px; background: var(--default); border: 0; box-shadow: none; font-size: 16px; line-height: 22px; }
+.lk-boxselect .select__trigger:hover { background: var(--default-hover); }
+.lk-boxselect .select__trigger[data-focus-visible="true"], .lk-boxselect .select__trigger[data-open="true"] { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }

@@ -5,14 +5,14 @@ import { MetaApiError, metaRequest } from "@/lib/social/meta";
 import type { PublishMedia } from "@/lib/social/facebook";
 
 /**
- * Instagram content publishing (Instagram API with Instagram Login, graph.instagram.com).
+ * Instagram content publishing (Instagram API with Unified Login, graph.facebook.com).
  * Flow: create media container(s) → wait for FINISHED → media_publish → permalink.
  */
 
 export type ContainerStatus = "EXPIRED" | "ERROR" | "FINISHED" | "IN_PROGRESS" | "PUBLISHED";
 
 function graph(path: string): string {
-  return `https://graph.instagram.com/${env().META_GRAPH_VERSION}${path}`;
+  return `https://graph.facebook.com/${env().META_GRAPH_VERSION}${path}`;
 }
 
 /** Params for a single-item post: a feed photo, or a video published as a Reel. */

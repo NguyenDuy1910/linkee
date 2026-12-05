@@ -1,6 +1,6 @@
-/* Detailed stand-ins for everything that happens OUTSIDE Linkee: Meta OAuth consent screens,
-   Instagram / Facebook post views, the /go/<id> redirect and the OS file picker. Each is labeled
-   "Simulated" so reviewers never confuse it with Linkee UI. */
+/* Detailed stand-ins for everything that happens OUTSIDE Linkee: Google's account chooser, Meta OAuth
+   consent screens, Instagram / Facebook post views, the /go/<id> redirect and the OS file picker.
+   Each is labeled "Simulated" so reviewers never confuse it with Linkee UI. */
 (function () {
   const L = window.L;
   const { esc, icon } = L;
@@ -10,30 +10,97 @@
     `<div class="lk-mockbar" aria-hidden="true"><span class="lk-mockbar__dots"><i></i><i></i><i></i></span><span class="lk-mockbar__url">${secure ? icon("lock") : ""}<span data-mock-url>${esc(url)}</span></span>${L.chip("Simulated", "warning")}</div>`;
   L.mockChrome = chrome;
 
+  // ── Google account chooser (Continue with Google) ─────────────────────────
+  // Resolves to { ok: true, email, name, avatar: null } | { ok: false, reason: "cancelled" }.
+  // maya@… is an existing Linkee account (Log in); alex@… is new (Sign up).
+  const GOOGLE_ACCOUNTS = [
+    { email: "maya@mayarivers.studio", name: "Maya Rivers" },
+    { email: "alex@example.com", name: "Alex Kim" },
+  ];
+  L.GOOGLE_ACCOUNTS = GOOGLE_ACCOUNTS;
+  L.googleConsent = function () {
+    return new Promise((resolve) => {
+      let other = false;
+      const nameFrom = (email) => email.split("@")[0].split(/[._-]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+      const body = () => `${chrome("accounts.google.com/o/oauth2/v2/auth?client_id=linkee&scope=openid%20email%20profile")}
+        <div class="lk-consent lk-google">
+          <div class="lk-google__brand">${L.googleG(22)}<span>Google</span></div>
+          <div class="lk-consent__title">${other ? "Use another account" : "Choose an account"}<div class="lk-xs lk-muted" style="margin-top:4px">to continue to <strong>Linkee</strong></div></div>
+          ${other
+            ? `<form class="lk-google__other" data-google-form novalidate><input class="lk-google__input" id="g-email" type="email" placeholder="Email or phone" autocomplete="email" aria-label="Email" autofocus><p class="lk-xs lk-muted" data-google-err role="alert" style="margin:0;min-height:16px"></p>
+                <div class="lk-google__actions"><button type="button" class="lk-google__text" data-google="back">Back</button><button type="submit" class="lk-google__next" data-google="next">Next</button></div></form>`
+            : `<div class="lk-google__list" role="list">${GOOGLE_ACCOUNTS.map((a) => `<button type="button" class="lk-google__acct" role="listitem" data-google="${esc(a.email)}">${L.avatar(a.name, { size: 32, img: a.email.startsWith("maya") ? L.AVATAR_MAYA : null })}<span class="lk-grow" style="text-align:left"><span style="display:block;font-weight:500;font-size:14px">${esc(a.name)}</span><span class="lk-xs lk-muted">${esc(a.email)}</span></span></button>`).join("")}
+                <button type="button" class="lk-google__acct" role="listitem" data-google="other"><span class="lk-google__other-icon">${icon("person")}</span><span class="lk-grow" style="text-align:left;font-size:14px;font-weight:500">Use another account</span></button></div>
+              <div class="lk-google__actions"><button type="button" class="lk-google__text" data-google="cancel">Cancel</button></div>`}
+          <p class="lk-xs lk-muted" style="margin:0;text-align:center">This screen belongs to Google. Google shares your name, email and profile picture with Linkee.</p>
+        </div>`;
+      let settled = false;
+      const done = (api, result) => { settled = true; api.close(); resolve(result); };
+      const m = L.modal({
+        title: "Google",
+        size: "md",
+        body: `<div data-consent-root>${body()}</div>`,
+        onMount(dialog, api) {
+          dialog.classList.add("lk-consent-dialog");
+          const root = L.$("[data-consent-root]", dialog);
+          const next = () => {
+            const v = L.$("#g-email", dialog).value.trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { L.$("[data-google-err]", dialog).textContent = "Enter a valid email"; return; }
+            done(api, { ok: true, email: v.toLowerCase(), name: nameFrom(v), avatar: null });
+          };
+          dialog.addEventListener("submit", (e) => { if (e.target.matches("[data-google-form]")) { e.preventDefault(); next(); } });
+          dialog.addEventListener("click", (e) => {
+            const b = e.target.closest("[data-google]");
+            if (!b) return;
+            const g = b.dataset.google;
+            if (g === "other" || g === "back") { other = g === "other"; root.innerHTML = body(); L.$("#g-email", dialog)?.focus(); return; }
+            if (g === "next") return; // handled by submit
+            if (g === "cancel") return done(api, { ok: false, reason: "cancelled" });
+            const a = GOOGLE_ACCOUNTS.find((x) => x.email === g);
+            done(api, { ok: true, email: a.email, name: a.name, avatar: null });
+          });
+        },
+      });
+      const close = m.close;
+      m.close = (immediate) => { close(immediate); if (!settled) { settled = true; resolve({ ok: false, reason: "cancelled" }); } };
+    });
+  };
+
   // ── Meta OAuth consent ────────────────────────────────────────────────────
-  // Resolves to { ok: true, pages? } | { ok: false, reason: "cancelled" | "personal" }.
-  L.consent = function (provider, { reconnect } = {}) {
+  // Connect:  resolves to { ok: true, pages? } | { ok: false, reason: "cancelled" | "personal" }.
+  // signIn (Continue with Instagram, INSTAGRAM only): resolves to
+  //   { ok: true, handle, name, avatar, bio } (handle without "@") | { ok: false, reason: "cancelled" | "personal" }.
+  //   A returning creator (any persona but "new") gets Maya's profile; a brand-new visitor gets Alex's.
+  const ALEX_AVATAR = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#c9d8c5"/><circle cx="100" cy="86" r="34" fill="#e2b98f"/><path d="M64 80c2-28 24-40 40-38 20 2 34 16 32 40-8-12-22-18-36-18s-28 6-36 16z" fill="#2f2a26"/><path d="M40 200c6-44 32-66 60-66s54 22 60 66z" fill="#5b6f8c"/></svg>`);
+  L.consent = function (provider, { reconnect, signIn } = {}) {
     const ig = provider === "INSTAGRAM";
     const s = L.state;
     return new Promise((resolve) => {
       let account = "pro"; // pro | personal
-      const handle = ig ? (s.accounts.find((a) => a.provider === "INSTAGRAM")?.handle || `${s.user.slug || "you"}.studio`) : null;
+      const returning = s.persona !== "new";
+      const profile = signIn
+        ? returning
+          ? { handle: "maya.makes", name: "Maya Rivers", avatar: L.AVATAR_MAYA, bio: "Ceramics, slow mornings & studio notes. New pieces every first Friday." }
+          : { handle: "alex.cooks", name: "Alex Kim", avatar: ALEX_AVATAR, bio: "Plant-based recipes & weekly meal plans." }
+        : null;
+      const handle = ig ? (profile?.handle || s.accounts.find((a) => a.provider === "INSTAGRAM")?.handle || `${s.user.slug || "you"}.studio`) : null;
+      const personalHandle = `${(profile?.handle || s.user.slug || "you").split(".")[0]}.personal`;
       const pages = [
         { id: "p1", name: s.user.name ? `${s.user.name.split(" ")[0]}'s Studio` : "Your Studio", meta: "Artist · 2.1K followers", on: true },
         { id: "p2", name: "Studio Classes PDX", meta: "Education · 640 followers", on: false },
       ];
       if (s.persona !== "new") pages[0].name = "Maya Rivers Ceramics";
-      const igBody = () => `${chrome("instagram.com/oauth/authorize?client_id=linkee&scope=instagram_business_basic,…")}
+      const igBody = () => `${chrome("facebook.com/dialog/oauth?client_id=linkee&config_id=…")}
         <div class="lk-consent">
           <div class="lk-consent__brand lk-net-ig">${icon("logo-instagram", "lk-icon--xl")}</div>
           <div class="lk-consent__title">Log in to continue to <strong>Linkee</strong></div>
           <div class="lk-consent__acct" data-consent-acct>
-            ${L.avatar(account === "pro" ? s.user.name || "You" : "Personal", { size: 40, img: account === "pro" ? s.page.avatar : null })}
-            <div class="lk-grow"><div style="font-weight:600">@${esc(account === "pro" ? handle : (s.user.slug || "you") + ".personal")}</div><div class="lk-xs lk-muted">${account === "pro" ? "Professional account · Creator" : "Personal account"}</div></div>
+            ${L.avatar(account === "pro" ? profile?.name || s.user.name || "You" : "Personal", { size: 40, img: account === "pro" ? profile?.avatar || s.page.avatar : null })}
+            <div class="lk-grow"><div style="font-weight:600">@${esc(account === "pro" ? handle : personalHandle)}</div><div class="lk-xs lk-muted">${account === "pro" ? "Professional account · Creator" : "Personal account"}</div></div>
             <button type="button" class="lk-textlink lk-xs" data-consent="switch">${account === "pro" ? "Not you?" : "Use professional"}</button>
           </div>
           <div class="lk-consent__perm"><div class="lk-xs lk-muted" style="margin-bottom:8px">Linkee is requesting permission to:</div>
-            ${["Access your profile name and photo", "Read and reply to comments on your posts", "Publish posts to your account"].map((t) => `<div class="lk-row lk-small" style="gap:10px;padding:4px 0">${icon("check")}${t}</div>`).join("")}</div>
+            ${[signIn ? "Access your profile name, photo and bio" : "Access your profile name and photo", "Read and reply to comments on your posts", "Send messages to people who comment", "Publish posts to your account"].map((t) => `<div class="lk-row lk-small" style="gap:10px;padding:4px 0">${icon("check")}${t}</div>`).join("")}</div>
           <div class="lk-consent__actions"><button type="button" class="lk-consent__allow" data-consent="allow">Allow</button><button type="button" class="lk-consent__cancel" data-consent="cancel">Cancel</button></div>
           <p class="lk-xs lk-muted" style="margin:0;text-align:center">This screen belongs to Instagram. Linkee never sees your password.</p>
         </div>`;
@@ -69,7 +136,8 @@
             settled = true;
             api.close();
             if (a === "cancel") resolve({ ok: false, reason: "cancelled" });
-            else if (ig && account === "personal") resolve({ ok: false, reason: "personal" });
+            else if (ig && account === "personal") resolve({ ok: false, reason: "personal", handle: personalHandle });
+            else if (signIn) resolve({ ok: true, ...profile });
             else resolve({ ok: true, pages: pages.filter((x) => x.on) });
           });
         },
@@ -171,18 +239,29 @@
     if (f.kind === "VIDEO" && f.size > 100 * MB) return "is larger than 100 MB.";
     return null;
   };
-  L.filePicker = function ({ onPick, preselect = [] }) {
+  /** `single: true` — pick one photo (e.g. a profile photo): images only, tapping a photo picks it and closes. */
+  L.filePicker = function ({ onPick, preselect = [], single = false }) {
     const picked = new Set(preselect);
+    const files = single ? L.FILES.filter((f) => f.kind === "IMAGE") : L.FILES;
     L.modal({
-      title: "Choose photos or a video",
-      description: "Your device's file picker opens here. Pick up to 10.",
+      title: single ? "Choose a photo" : "Choose photos or a video",
+      description: single ? "Your device's file picker opens here." : "Your device's file picker opens here. Pick up to 10.",
       size: "lg",
-      body: `<div class="lk-picker" role="listbox" aria-multiselectable="true">${L.FILES.map((f) => `<button type="button" class="lk-picker__file" role="option" aria-selected="${picked.has(f.id)}" data-file="${f.id}">
+      body: `<div class="lk-picker" role="listbox" ${single ? "" : 'aria-multiselectable="true"'}>${files.map((f) => `<button type="button" class="lk-picker__file" role="option" aria-selected="${picked.has(f.id)}" data-file="${f.id}">
           <span class="lk-picker__thumb">${f.art ? `<img src="${L.art(f.art)}" alt="">` : icon("tray", "lk-icon--xl")}${f.kind === "VIDEO" ? `<span class="lk-picker__dur">${icon("circle-play")}${f.dur}</span>` : ""}<span class="lk-picker__check">${icon("check")}</span></span>
           <span class="lk-picker__name lk-ellipsis">${esc(f.name)}</span>
           <span class="lk-picker__meta">${fmtSize(f.size)}${f.w ? ` · ${f.w}×${f.h}` : ""}</span></button>`).join("")}</div>`,
-      buttons: [{ label: "Cancel" }, { label: "Add", variant: "primary", onClick: () => { onPick(L.FILES.filter((f) => picked.has(f.id))); } }],
-      onMount(dialog) {
+      buttons: single ? [{ label: "Cancel" }] : [{ label: "Cancel" }, { label: "Add", variant: "primary", onClick: () => { onPick(L.FILES.filter((f) => picked.has(f.id))); } }],
+      onMount(dialog, api) {
+        if (single) {
+          dialog.addEventListener("click", (e) => {
+            const f = e.target.closest("[data-file]");
+            if (!f) return;
+            api.close();
+            onPick([L.FILES.find((x) => x.id === f.dataset.file)]);
+          });
+          return;
+        }
         const addBtn = L.$('[data-modal-btn="1"]', dialog);
         addBtn.dataset.pickerAdd = "";
         const sync = () => { addBtn.disabled = !picked.size; addBtn.querySelector("span").textContent = picked.size ? `Add ${picked.size} ${picked.size === 1 ? "file" : "files"}` : "Add"; };

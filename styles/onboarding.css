@@ -1,0 +1,30 @@
+/* onboarding — owner: Public. Ported from ux_preview/styles/app.css. */
+
+/* ── Onboarding: Profile → Design, one "Step n of 2" line, live page card on the right ── */
+.lk-onb { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) 460px; }
+.lk-onb__main { display: flex; flex-direction: column; padding: 24px 48px 32px; }
+.lk-onb__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lk-onb__form { max-width: 520px; width: 100%; margin: 48px auto 0; display: flex; flex-direction: column; gap: 22px; }
+.lk-onb__title { margin-top: 6px; }
+.lk-onb__from { display: inline-flex; align-items: center; gap: 8px; margin: -8px 0 0; font-size: 13px; color: var(--muted); }
+.lk-onb__from b { color: var(--foreground); font-weight: 600; }
+.lk-onb__from-mark { width: 16px; height: 16px; border-radius: 5px; display: inline-grid; place-items: center; color: #fff; }
+.lk-onb__from-mark svg { width: 10px; height: 10px; }
+.lk-onb__photo { display: flex; align-items: center; gap: 14px; }
+.lk-onb__avatar { width: 48px; height: 48px; border-radius: 99px; overflow: hidden; display: grid; place-items: center; background: var(--default); color: var(--muted); font-weight: 600; font-size: 16px; flex-shrink: 0; }
+.lk-onb__avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lk-onb__input { width: 100%; min-width: 0; box-sizing: border-box; border: 0; background: none; padding: 6px 0; font: inherit; font-size: 15px; color: var(--foreground); outline: none; resize: none; }
+.lk-onb__input::placeholder { color: var(--muted); opacity: 0.8; }
+.lk-onb__slug { display: flex; align-items: baseline; min-width: 0; }
+.lk-onb__slug-prefix { color: var(--muted); font-size: 15px; white-space: nowrap; }
+.lk-onb__group { display: flex; flex-direction: column; gap: 10px; }
+.lk-onb__label { margin: 0; font-size: 14px; font-weight: 600; }
+.lk-onb__actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.lk-onb__aside { background: var(--surface); border-left: 1px solid var(--separator); display: grid; place-items: center; padding: 32px; position: sticky; top: 0; height: 100dvh; box-sizing: border-box; }
+@media (max-width: 960px) {
+  .lk-onb { grid-template-columns: 1fr; }
+  .lk-onb__aside { display: none; }
+  .lk-onb__main { padding: 16px var(--lk-gutter) 32px; }
+  .lk-onb__form { margin-top: 28px; }
+  .lk-onb__actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--background); }
+}

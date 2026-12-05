@@ -1,14 +1,16 @@
 # Linkee — product definition
 
 Source of truth for business rules: the production app in this repo (`lib/bio.ts`, `lib/plans.ts`,
-`lib/ai/*`, `lib/publishing-rules.ts`, `prisma/schema.prisma`). This document describes the product the
-UX preview (`ux-preview.html`) is designed around. Nothing here adds scope beyond what the app already does.
+`lib/ai/*`, `lib/publishing-rules.ts`, `prisma/schema.prisma`) plus the stakeholder decisions recorded in
+`docs/ux-feedback-plan.md`. This document describes the product the UX preview (`ux-preview.html`) is
+designed around. Automations, Analytics, Referrals and social sign-up are new scope agreed with the
+stakeholder; they need backend work listed in `ux-review.md`.
 
 ## Vision and positioning
 
 **One link for everything you make.** Linkee is the calm home base for a solo creator's public presence:
-a beautiful link-in-bio page, one inbox for Instagram comments, and one composer that posts to
-Instagram and Facebook together.
+a beautiful link-in-bio page, one place to answer Instagram comments (with AI drafts and automations), one
+New post that publishes to Instagram and Facebook together, and simple Analytics.
 
 Positioning: a premium, minimal alternative to link-in-bio tools that stop at the page, and to social
 suites that are built for agencies. Linkee is for one person who makes things and posts every week.
@@ -18,117 +20,143 @@ suites that are built for agencies. Linkee is for one person who makes things an
 | Persona | Situation | Needs |
 |---|---|---|
 | **New creator** (e.g. "Alex", food creator) | Has an Instagram/TikTok bio with one link slot | A good-looking page live in a minute, without design decisions |
-| **Busy maker** (e.g. "Maya", ceramicist, Pro) | Sells drops, teaches classes, posts 3–5×/week | Keep links current, answer the same questions in comments quickly, post once to IG + FB |
+| **Busy maker** (e.g. "Maya", ceramicist, Pro) | Sells drops, teaches classes, posts 3–5×/week | Keep links current, answer the same questions in comments quickly, send links by DM automatically, post once to IG + FB |
 | **Free user growing** | Page works, comments are piling up | Knows exactly what Pro adds and how to get it |
+| **Advocate** | Recommends tools to other creators | A referral link and a clear reward |
 
 Shared traits: mobile-first, not technical, impatient with setup, protective of their voice and audience.
 
 ## Core value proposition
 
-1. **Live in a minute.** Claim `linkee.bio/you`, pick a look, add a link. The page is live immediately.
-2. **Answer people faster, in your own voice.** The Inbox is organized around your posts: pick a post, see
-   who's waiting on it, and the reply bar already holds an AI draft you edit and post, publicly or as a
-   private message. When several people are waiting, "Reply to all" drafts a personal reply for each to
-   review and send together. Auto-reply exists but is off by default and heavily guarded.
-3. **Post once, everywhere.** One caption + media → Instagram and Facebook Pages, with status and retry
+1. **Live in a minute.** Sign up with email, Google or Instagram, fill in your profile, pick a Template.
+   The page is live immediately; add your first link on My Page.
+2. **Answer people faster, in your own voice.** Comments is organized around your posts: every waiting
+   comment already holds an AI draft you edit and Post (or Send as a DM), and **Post all** posts every
+   ready reply on a post at once.
+3. **Let Linkee answer the repeat questions.** On Automations, a **Comment to DM** automation sends your
+   link by DM when someone comments a keyword; Auto-reply answers simple comments, off by default and
+   guarded. Both follow your Reply style.
+4. **Post once, everywhere.** One caption + media → Instagram and Facebook Pages, with status and retry
    per destination.
+5. **Know what works.** Analytics shows Views, Clicks and Click rate for your page and each link.
 
 ## MVP feature boundaries
 
-| Area | In | Out (not in the app; not designed) |
+| Area | In | Out (not designed) |
 |---|---|---|
-| Page | Profile (photo, name, bio), up to 50 links with show/hide + reorder, up to 12 social icons, 6 themes, 4 fonts, 3 button shapes, 3 button styles, custom colors, lifetime click count per link, public page, unclaimed-slug page | Analytics charts, scheduling links, custom domains, multiple pages |
-| Inbox | Posts rail with waiting counts; the selected post with its Instagram comments shown Instagram-style (comments + DMs per person, nested; professional accounts), intent categories with tap-to-correct and tab filter, per-comment attention (Waiting / handled, Skip + Undo), one pinned reply bar posting publicly or sending a private message, pre-filled with an AI draft (Pro), "Reply to all N" with reviewable AI drafts (Pro), auto-reply per IG account (Pro, off by default), refresh; New post (see Publishing) | Other networks' comments/DMs, assignment/teams, a global cross-post comment list, keyword Auto-message (removed; see decisions) |
-| Publishing (Inbox › New post) | IG feed post / carousel / Reel, FB Page post (text, photos, or one video), per-network status + inline fixes on the post, draft save | A separate Publish page, scheduling, Stories, TikTok/YouTube publishing, analytics |
-| Account | Email (read-only), page address change, page visibility (public/hidden), connections (IG + FB Pages), AI usage meters, plan view | Name/password editing, email verification, password reset by email, team seats, deleting the account, token/cost reporting |
-| Plans | Free / Pro gates from `lib/plans.ts` | Online checkout (none exists; upgrade is by contacting Linkee) |
+| Auth | Email sign up / log in, Continue with Google, Continue with Instagram (creates the account and connects that professional Instagram account) | Password reset by email, email verification, 2FA |
+| Onboarding | 2 steps: Profile (photo, name, Username, bio) → Design (Template, Font); Skip for now | A first-link step (links are added on My Page) |
+| Page | Profile, up to 50 links with show/hide + reorder, up to 12 social icons, Templates, fonts, Corners, Button style, background colors, public page with Share, unclaimed-username page | Scheduling links, custom domains, multiple pages, traffic numbers on My Page |
+| Comments | Posts rail with waiting counts; selected post with its Instagram comments (nested replies and DMs; professional accounts); intent chips with tap-to-correct; Waiting / Replied / Sent as DM / Skipped (Skip + Undo); a reply box per comment with an AI draft (Pro), New draft, Post or Send as a DM; Post all (Pro); labels AI draft / Auto-reply / Automation; Check for new comments | Other networks' comments/DMs, assignment/teams, a global cross-post comment list |
+| Publishing (Comments › New post) | Focused New post page; IG feed post / carousel / Reel, FB Page post (text, photos, or one video); per-network status + inline fixes on the post; draft autosave | Scheduling, Stories, TikTok/YouTube publishing |
+| Automations (Pro) | **Comment to DM** automations (keywords, any or chosen posts, optional public reply from up to 5, one DM with a link button, on/off, Triggered · DMs sent · Clicks); Auto-reply (off by default, guardrails, 100 a day); Reply style (Tone, Language, About you, Words to skip); AI usage meters | Multi-step flows, follow-up sequences, story or DM keyword triggers |
+| Analytics | Views, Clicks, Click rate for 7 / 30 / 90 days with change vs the previous period; views and clicks per day; Top links | Visitor demographics, referrer sources, exports |
+| Referrals | Referral link (and the page badge), Sign-ups, Paying customers, Earned (20% of every payment for up to 24 months), people you referred with shortened names | Payouts (pending online payments), tiers, custom codes |
+| Account | Email (read-only), Username change, page visibility, Connections (IG + FB Pages), plan view | Name/password editing in Settings, team seats, deleting the account, token/cost reporting |
+| Plans | Free / Pro gates (below) | Online checkout (upgrade is by contacting Linkee) |
 
-Plan limits (from `lib/plans.ts`): Free — page, inbox, 3 accounts, no AI, no publishing. Pro — 200 AI
-suggestions/day, 100 auto-replies/day, publishing, 10 accounts.
+Plan limits:
+
+| | Free | Pro |
+|---|---|---|
+| My Page, Comments with your own replies, Analytics, Referrals | ✓ | ✓ |
+| Connections | 3 | 10 |
+| AI drafts | — | 200 a day |
+| Post all | — | ✓ |
+| Auto-reply | — | 100 a day |
+| Automations (Comment to DM) | — | ✓ |
+| New post to Instagram and Facebook | — | ✓ |
+
+Every locked action opens the one upgrade dialog.
 
 ## Information architecture
 
-Three destinations, no dashboard home. The page is the product, so **My Page is home**. The Inbox is
-organized around posts: publishing and the comments a post collects live in one place, with no tabs.
+Four destinations, no dashboard home. The page is the product, so **My Page is home**. Referrals and
+Settings sit in the avatar menu.
 
 ```
 Public
-├── Landing (/)                 One link. All of you. · Go to your page → Sign up · example pages · FAQ
+├── Landing (/)                 One link. All of you. · Go to your page → Sign up · showcase of pages · FAQ
 ├── Terms · Privacy · Delete your data   (footer; Meta requires Privacy + data deletion to go Live)
-├── Sign up · Log in
-├── Onboarding (2 steps: pick a look → first link; Skip for now)
-├── Public page (/<slug>)
-└── Unclaimed page (/<slug> not taken) → Claim it
+├── Sign up · Log in            Continue with Google · Continue with Instagram · email
+├── Onboarding                  Step 1 of 2 Profile → Step 2 of 2 Design · Skip for now
+├── Public page (/<username>)   Share
+└── Unclaimed page (/<username> not taken) → Claim it
 
 Workspace (signed in)
-├── My Page      the page is the editor: pencil on photo / each link / social icons, dashed + Add → one sheet
-│                each (dialog on desktop, bottom sheet on phones) · Design sheet (templates, fonts, buttons,
-│                background) · drag to reorder · Unpublished changes · Discard · Publish · welcome notice
-├── Inbox        page head: "@handle · N waiting across your posts · Auto-reply on/off" · refresh ·
-│                New post (Free: locked)
-│                left: posts rail (thumbnail, caption, N waiting / publishing / network needs a look /
-│                  date); phones: thumbnail strip with count badges
-│                right: selected post (your avatar + handle + time, image → Instagram, caption,
-│                  ✓ per network + inline fixes) · Comments · N waiting · Reply to all N (text action) ·
-│                  category text tabs · comments, waiting first, Instagram-style ("username text", blue dot
-│                  when waiting; time · category · Reply · Skip) · one reply bar pinned under the comments:
-│                  "Replying to user · Message privately", AI draft chip, ×; avatar · input · ✨ · Post / Send
-│                  or New post (post card editor · checks · Draft saved · Publish to N places)
-└── Settings     Account · Connections · AI replies · Plan   (one single-column page)
+├── My Page      the page is the editor, edited in place: type name and bio · photo → file picker ·
+│                tap a link → inline editor · + Add → "Paste a link" · social icons → inline list ·
+│                Design (the only sheet, applies live) · drag to reorder · Unpublished changes · Discard ·
+│                Publish · welcome notice
+├── Comments     page head: "@handle · N waiting across your posts · Auto-reply on/off" · Check for new
+│                comments · New post (Free: locked)
+│                left: posts rail; phones: thumbnail strip with count badges
+│                right: selected post (handle + time, image → Instagram, caption, ✓ per network + fixes)
+│                  · Comments · N waiting · Post all N · intent chips · comments, waiting first, each
+│                  with its reply box (AI draft · New draft · Post / Send · Reply by DM · Skip)
+│   └── New post (/comments/new)  focused: Post to · card editor · checks · Draft saved · Publish to N places
+├── Automations  Comment to DM (automations list + editor) · Auto-reply · Reply style · AI usage meters
+├── Analytics    range · Views · Clicks · Click rate · per day · Top links
+└── Avatar menu  identity · Referrals · Settings (Account · Connections · Plan) · Log out
 ```
 
-Global: top bar with the three destinations and an account menu (identity, Log out); bottom tab bar on
-mobile. Copying the page link lives on My Page.
+Global: top bar with the four destinations and the avatar menu; bottom tab bar on mobile. Copying the
+page link lives on My Page.
 
 ## Key user journeys
 
-1. **First visit → live page:** Landing → Go to your page → Sign up (username first) → Onboarding (pick a look → first
-   link) → My Page with "Your page is live" welcome notice → copy link.
-2. **Returning maker updates links:** My Page → + Add (paste URL, title auto-fills) → Add link → drag to
+1. **First visit → live page:** Landing → Go to your page → Sign up (email, Google, or Instagram, which
+   also connects Instagram) → Profile → Design → Create my page → My Page welcome notice → add the first
+   link → Copy link.
+2. **Returning maker updates links:** My Page → + Add → paste a link → Enter (Title fills in) → drag to
    reorder (Undo) → Publish.
-3. **Answer comments:** Inbox → the post with waiting comments is selected; the first waiting comment is
-   highlighted ("Replying") and the reply bar under the comments already holds its AI draft → edit → ⌘↵
-   Post (or Send, privately) → the next waiting comment is highlighted with its draft ready → "All caught
-   up on this post" → button to the next post with waiting comments.
-3b. **Answer everyone on a post at once:** Comments title → Reply to all N → AI writes a personal draft,
-   shown as your nested reply under each waiting comment, one by one → edit any, "Leave out" some → Post N
-   replies → "N replies posted"; the ones left out stay Waiting.
-4. **Post everywhere:** Inbox › New post → destinations pre-selected → add photos and type the caption
-   directly in the post card (Instagram/Facebook tabs switch the look) → live checks → Publish to N places →
-   the new post is selected in the rail with live per-network status → Retry inline on the one that failed.
-5. **Turn on auto-reply:** Settings → AI replies → write "About you" → toggle on → confirm guardrails.
-6. **Recover a broken connection:** banner in Inbox/Settings → Reconnect → permission primer → done.
-7. **Free → Pro:** any locked action (Write with AI, Reply to all, New post, AI settings) → one upgrade dialog → contact.
+3. **Answer comments:** Comments → the post with waiting comments is selected → each waiting comment holds
+   an AI draft → edit → Post (⌘↵) or Reply by DM → Send → "All caught up on this post" → next post.
+3b. **Answer everyone on a post at once:** review the drafts → Post all N → confirm → "N replies posted";
+   empty boxes stay Waiting.
+4. **Post everywhere:** Comments › New post → Post to pre-selected → add photos and type the caption in
+   the card → live checks → Publish to N places → Comments with the new post selected → Retry inline on a
+   failed network.
+5. **Send a link by DM automatically:** Automations → New automation → keyword PRICE, post, public reply,
+   DM with link → Save → "Automation is on" → matching comments are answered and labeled Automation.
+6. **Turn on Auto-reply:** Automations → Reply style (About you) → Save → Auto-reply switch → confirm
+   guardrails.
+7. **Check what works:** Analytics → Last 30 days → Views, Clicks, Click rate → Top links.
+8. **Refer a creator:** avatar menu → Referrals → Copy referral link → Sign-ups and Earned update.
+9. **Recover a broken connection:** banner in Comments / Automations / Settings → Reconnect → primer → done.
+10. **Free → Pro:** any locked action (AI drafts, Post all, New post, Automations) → one upgrade dialog →
+    contact.
 
 ## Product decisions and rationale
 
 | Decision | Rationale |
 |---|---|
-| Drop the "Home" dashboard; My Page is the landing screen after login | The production Home only restated stats and a checklist. The editor is where the user always goes next; per-link click counts moved there. One fewer nav item. |
-| Nav is My Page, Inbox, Settings; publishing is part of the Inbox (New post); old `#/app/post` links redirect to Inbox › New post | One consistent place for posts and the comments they collect, no page switches. Keeps production labels My Page, Inbox, Settings; "Post to All" stays the feature name for New post. |
-| The Inbox is organized around posts: a rail of posts on the left, the selected post with its comments on the right; no To reply / Done / Posts tabs | Comments only make sense next to the post they're about. Attention (waiting vs handled) shows per comment ("Waiting") and per post ("N waiting"), plus the header total and nav badge, instead of separate lists. |
-| The comment you're answering is highlighted ("Replying") and the pinned reply bar already holds its AI draft (Pro); posting highlights the next waiting comment with its draft ready; a cleared post points to the next post with waiting comments | Replying becomes read → tweak → post. The creator stays in context; the draft never overwrites typed words. |
-| Page address and page visibility move from the editor to Settings › Account | Both are rare, high-impact changes (address change breaks shared links). Keeping them out of the editor keeps My Page about content; the hidden state still shows as a chip on My Page and on the public page for the owner. |
-| Settings shows AI usage as two daily meters only; production's 30-day requests/tokens/cost are left out | Tokens and cost are operator data, not creator decisions. The daily meters map to the plan limits users actually hit. |
-| The page is the editor, following the stakeholder concept: every part has a pencil and opens one small sheet (dialog on desktop, bottom sheet on phones); edits are one draft until Publish under the page | Tapping the thing you see is the most direct edit, and a sheet with one big button is a familiar phone pattern. The page behind updates live. One page-wide draft matches production and lets creators try things freely; Discard (with Undo) drops it. Delete, reorder and photo removal offer Undo. |
-| Delete with Undo toast, no confirm dialog (links, media, Skip) | Reversible actions shouldn't interrupt. Irreversible ones (disconnect, change page address, publish again) get a dialog. |
-| Onboarding is 2 short steps (look → first link) with a live preview and "Skip for now" | The "aha" is seeing your page look good. Nothing blocks reaching the workspace; photo and bio are edited on the page itself. |
-| The empty canvas guides first steps (+ Add link, + Social icons) plus a one-time welcome notice, instead of a checklist or tour | The page itself shows what's missing; the notice's one job is getting the link into a bio (Copy link). |
-| Copy link lives on My Page only; connecting accounts lives in Settings › Connections and the empty states | One entry point per capability keeps the top bar and the Inbox quiet. |
-| New post drafts autosave ("Draft saved" in the bottom bar); all connected destinations preselected | Sensible defaults: no Save draft button to remember. |
-| Publishing creates the post at once and selects it in the rail; each network updates live (waiting → publishing… → ✓ / failed) and fixes happen inline on the post | No results card or separate posts list: the post is the single record of what happened. |
-| Three separate concepts: event type (comment, DM in, public reply, private message, auto-reply), intent (Interested, Questions, Feedback, Other), attention (Waiting / handled) | Each answers a different question (what happened / what they want / do I need to act), so none is overloaded. Under each comment: time · category · Reply · Skip; a blue dot marks Waiting, "Skipped" marks a skip. |
-| Attention rules: new comment → Waiting; reply or private message sent → handled; Skip → handled ("Skipped", Undo); a new comment from someone handled → Waiting + unread | The creator only sees what still needs them. |
-| Intent is set automatically and corrected in one tap (tap the category under a comment → inline choice: Interested · Question · Feedback · Other); underlined text tabs above the comments filter that post's comments (All + categories present, with counts) | Classification can be wrong; correction is cheap and labeled "by you". |
-| Keyword Auto-message is removed from the product (stakeholder decision) | Fewer concepts in the Inbox (no rules, no automation outcomes); answering stays with the creator, made fast by AI drafts and Reply to all. It can come back later as a separate feature if validated. |
-| Comments mirror Instagram: "username text", Instagram-style text actions under each comment (time · category · Reply · Skip), no buttons inside comment cards; the comment being answered is lightly highlighted with "Replying" | Fewer visible buttons, and actions sit where Instagram users already expect them. |
-| One reply bar pinned under the comments (like Instagram's "Add a comment…"): "Replying to user · Message privately" (or "Messaging user privately · Reply publicly instead"; no link when messaging isn't allowed), an "AI draft" chip and ×; then your avatar, a rounded input pre-filled with the AI draft, a sparkle (Write with AI / Try another) and a blue "Post" ("Send" for private); drafts kept per comment and mode; handled comments can still get a follow-up | One input means one place to look; switching public/private is a text link in context instead of a segmented control. "Skip" replaces "No reply needed": short, and the comment shows "Skipped". |
-| "Reply to all N" as a blue text action next to the Comments title (Pro, 2+ waiting in the current view): AI drafts each reply as your nested reply under each comment (editable, "Leave out" / "Include"); one bottom bar "N replies ready · M left out" with Cancel / Post N replies | Busy posts get many similar questions; batching saves time while each reply stays personal and reviewed. Left-out comments stay Waiting; drafts already written or typed are kept if AI fails. |
-| Every clickable choice is visible; no menus or "…" to reveal options (category tabs, category under each comment, Reply, Skip, Message privately, Reply to all; inline network fixes on the post; Settings connect/disconnect; avatar photo; social icon platforms; custom colors) | Stakeholder request: no extra click to discover an action. Confirmations stay for irreversible steps (Publish again, Disconnect). |
-| New post is edited directly on the Instagram/Facebook preview card | What you edit is what gets posted; no separate form and preview to reconcile. |
-| AI drafts stream into the reply input with an "AI draft" chip (tooltip "Written by AI — edit before sending"); the sparkle gives "Try another" for an unedited draft; Write with AI never replaces typed text without asking | The user stays the author and never loses their own words. Sent replies keep an "AI-assisted" / "Auto-reply" label. |
+| No "Home" dashboard; My Page is the landing screen after login | The editor is where the user always goes next. |
+| Nav is My Page · Comments · Automations · Analytics; Referrals and Settings in the avatar menu (stakeholder decision) | The four things creators do weekly are one tap away; account-level pages stay out of the way. |
+| The comments destination is named **Comments** everywhere; old `#/app/inbox` addresses redirect | The page is about comments on posts; one name for one thing. |
+| New post is a focused page under Comments (`#/app/comments/new`), with no posts rail; old `#/app/post` redirects | Composing needs the full width; Comments stays highlighted so the creator knows where it belongs. |
+| Comments is organized around posts: rail on the left, the selected post with its comments on the right | Comments only make sense next to the post they're about. Attention shows per comment and per post, plus the page-head total and nav badge. |
+| Each waiting comment has its own reply box with an AI draft (Pro); **Post all N** posts every box with words in it after one confirm | Stakeholder asked to see many AI replies at once. Creators scan drafts in place, fix the few that need it and post them together; each reply stays reviewable. |
+| New draft asks before replacing words you typed; typing stops a draft | The creator stays the author and never loses their own words. |
+| Statuses Waiting / Replied / Sent as DM / Skipped; labels AI draft / Auto-reply / Automation on sent replies | One word per state, and the creator always sees who wrote a reply. |
+| "Reply by DM" / "Reply publicly" is a text switch in the reply box, absent when a DM isn't allowed | Public vs DM is a choice in context, not a separate mode. |
+| **Comment to DM automations are in** (stakeholder reversed the earlier removal of keyword auto-messaging) | Creators get many "price?"-style comments; a keyword → DM with the link answers them instantly, ManyChat-style. They live on their own Automations page, not inside Comments. |
+| An automation wins over Auto-reply; the first matching automation answers | One answer per comment, predictable for the creator; stated on the Automations page. |
+| Auto-reply, Reply style and AI usage move from Settings to Automations | Everything that answers on the creator's behalf, and how it sounds, is in one place. |
 | Auto-reply confirmation lists the production guardrails verbatim | Trust: users see exactly what is never auto-answered (from `lib/ai/auto-reply.ts`). |
+| **Analytics is in**: Views, Clicks, Click rate only on the Analytics page; My Page shows no traffic numbers | Stakeholder asked for a separate Analytics page; the editor stays about content. |
+| **Referrals: 20% of every payment from people you refer, for up to 24 months**; Free sign-ups earn nothing; payouts start when online payments launch | Stakeholder decision. Rewarding only paying customers keeps it sustainable; being upfront about payouts keeps trust. |
+| Onboarding is 2 steps: Profile → Design, one "Step N of 2" indicator; no first-link step | Stakeholder decision. The profile and the look are what make the page feel yours; the first link is added on My Page, guided by the welcome notice. Bio sits in Profile; the link form keeps Title. |
+| Continue with Google / Continue with Instagram on Sign up and Log in; Instagram sign-up creates the account and connects that Instagram account | Fewer fields; an Instagram sign-up is ready for Comments right away. Personal Instagram accounts are refused with a clear way out. |
+| The page is the editor, edited in place: Name and Bio are typed on the page, the photo opens the file picker, a link turns into its own inline editor, "+ Add" becomes a "Paste a link" field, social icons open an inline list; Design is the only sheet and applies live; no edit icons (dashed outline on hover, dashed underline on touch); edits are one draft until Publish | Stakeholder asked to edit directly with the fewest actions: tapping the thing you see edits it, with no dialog and no Save in between. One page-wide draft matches production; Discard (Undo) drops it. |
+| Two field patterns only: label inside the box for entry forms, label-left rows for records | Consistency; entry forms stay compact, records read like Instagram's Edit profile. |
+| Choices are drawn, not described (Template, Font, Corners, Button style) | Creators recognise the look they want faster than they read a name. |
+| Page previews are a light frosted page card at the real 375×812 ratio, with no device chrome | Shows the real page proportions without a heavy phone mockup. |
+| One product font (Geologica); primary buttons have white text everywhere | Stakeholder request; one design system. |
+| Page titles: no visible H1 repeating the highlighted nav label; Settings and Referrals show one | Removes duplicate titles; avatar-menu pages still say where you are. |
+| Username and page visibility live in Settings › Account | Rare, high-impact changes (a Username change breaks shared links). |
+| Delete with Undo, no confirm (links, media, Skip, automations); confirm for irreversible steps (Disconnect, change Username, Publish again, Post all, Auto-reply on) | Reversible actions shouldn't interrupt. |
+| New post drafts autosave; all connected destinations preselected; problems shown as live checks; the button says where it posts | Sensible defaults; rules come from `lib/publishing-rules.ts`. |
+| Publishing creates the post at once and selects it in Comments; fixes happen inline on the post | The post is the single record of what happened; avoids duplicate Instagram posts. |
 | Pre-permission primer before Meta OAuth | Explains what Linkee can do and the professional-account requirement before leaving the app. |
-| New post shows network problems as live checks, button says where it posts ("Publish to 2 places") | Rules come from `lib/publishing-rules.ts`; problems appear before the click, not after; when all is fine nothing is shown. |
-| Unconfirmed Instagram publishes show Check profile / It's there / Publish again inline on the post | Matches the production retry policy: avoid duplicate posts. |
 | Upgrade dialog says checkout isn't available and offers contact | No fake payment flow; mirrors `UPGRADE_MESSAGE`. |

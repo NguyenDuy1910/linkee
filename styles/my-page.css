@@ -1,0 +1,66 @@
+/* my-page — owner: MyPage. Ported from ux_preview/styles/app.css. */
+/* ── My Page: the page is the editor ───────────────────────────────────────── */
+.lk-editor { max-width: 560px; margin: 0 auto; }
+.lk-editor__bar { display: flex; align-items: center; gap: 12px; margin: 0 auto 16px; max-width: 420px; }
+.lk-editor__bar .lk-address { flex: 1; }
+.lk-editor__note { margin: 10px 0 0; text-align: center; font-size: 12.5px; line-height: 18px; color: var(--muted); }
+.lk-address { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.lk-address__link { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 4px 6px; border-radius: 8px; font-size: 14px; color: var(--muted); text-decoration: none; }
+.lk-address__link strong { color: var(--foreground); font-weight: 500; }
+.lk-address__link:hover span { text-decoration: underline; text-decoration-color: var(--border-tertiary); text-underline-offset: 3px; }
+.lk-address__chip { margin-left: 6px; text-decoration: none; }
+/* The canvas is a real-ratio page card (scale set by my-page-editor.tsx to fit).
+   ≥1024px (.lk-fit): the window doesn't scroll; the card fills the height left and the page scrolls
+   inside it, with Publish always in view under it. Narrower: the card grows with the page and the
+   window scrolls (no scroll inside a scroll), with Publish floating at the bottom. */
+.lk-canvas { display: flex; justify-content: center; }
+@media (min-width: 1024px) {
+  .lk-mypage .lk-editor { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+  .lk-mypage .lk-editor__bar, .lk-mypage .lk-publish, .lk-mypage .lk-editor__note { flex: none; }
+  .lk-mypage .lk-canvas { flex: 1; min-height: 0; align-items: flex-start; }
+}
+@media (max-width: 1023px) {
+  .lk-phone--canvas { height: auto; }
+  .lk-phone--canvas .lk-phone__screen { height: auto; overflow: clip; }
+}
+/* Publish sits right under the page: the draft is everything above it. */
+.lk-publish { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; min-height: 40px; }
+.lk-publish__state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); margin-right: 4px; white-space: nowrap; }
+.lk-publish__state[data-state="draft"] { color: var(--warning-soft-foreground, var(--foreground)); font-weight: 500; }
+.lk-publish__state[data-state="draft"]::before { content: ""; width: 7px; height: 7px; border-radius: 99px; background: var(--warning); }
+.lk-publish__state .lk-icon { width: 14px; height: 14px; color: var(--success); }
+.lk-publish__btn { border-radius: 999px; padding-inline: 18px; }
+.lk-welcome { max-width: 560px; margin: 0 auto 20px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 14px; background: var(--success-soft); color: var(--success-soft-foreground); font-size: 14px; line-height: 20px; animation: lk-bio-fade 240ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (max-width: 767px) {
+  .lk-welcome { align-items: flex-start; }
+}
+@media (max-width: 1023px) {
+  /* Publish floats at the bottom (above the tab bar on phones) so it's always one tap away — except
+     while typing on the page, when it stays in place under the page so it never covers the field. */
+  .lk-publish[data-dirty] { position: sticky; bottom: 16px; z-index: 5; margin: 12px auto 0; width: fit-content; max-width: 100%; box-sizing: border-box; padding: 6px 6px 6px 14px; border-radius: 999px; background: var(--surface); box-shadow: 0 0 0 1px color-mix(in oklab, var(--border) 70%, transparent), 0 10px 28px -14px rgba(0,0,0,0.35); }
+  .lk-editor[data-typing] .lk-publish { position: static; }
+}
+@media (max-width: 767px) {
+  .lk-publish[data-dirty] { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+
+/* Sheets: a dialog on desktop, a bottom sheet with a grab handle on phones. */
+.modal__dialog.lk-sheet--design { width: min(680px, calc(100vw - 32px)); }
+/* Design: Template · Font · Corners · Button style · Background. */
+.lk-dsec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.lk-dsec + .lk-dsec, .lk-dsec__pair, .lk-dsec__pair + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
+.lk-dsec h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.lk-dsec__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lk-dsec__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.lk-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.lk-swatch { position: relative; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1); transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1); }
+.lk-swatch:hover { transform: scale(1.08); }
+.lk-swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1), 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.lk-swatch--default { background-size: cover !important; }
+.lk-swatch--default::after { content: ""; position: absolute; inset: 6px; border-radius: 99px; border: 1.5px dashed rgba(0,0,0,0.35); }
+.lk-swatch--custom { display: grid; place-items: center; background: var(--default); color: var(--muted); overflow: hidden; }
+.lk-swatch--custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+@media (max-width: 767px) {
+  .lk-dsec__pair { grid-template-columns: 1fr; }
+  .lk-dsec__pair > .lk-dsec + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
+}
