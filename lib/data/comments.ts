@@ -583,7 +583,7 @@ async function refreshPost(account: SocialAccount, media: InstagramMedia): Promi
 
 type SyncOutcome = { ok: true; count: number; newest: { postId: string; caption: string } | null } | { ok: false; error: string; transient: boolean };
 
-/** Pulls the latest posts (with or without comments) and the comments on the newest ones into Comments. */
+/** Pulls the latest posts (with or without comments) and their comments into Comments. */
 async function syncAccount(account: SocialAccount): Promise<SyncOutcome> {
   let pulled: MediaComments[];
   try {

@@ -159,29 +159,14 @@ function toMedia(m: z.infer<typeof mediaItemSchema>): InstagramMedia {
   };
 }
 
-const MEDIA_PAGE_SIZE = 50;
-
-const mediaPageSchema = z.object({
-  data: z.array(mediaItemSchema),
-  paging: z.object({ next: z.string().optional(), cursors: z.object({ after: z.string().optional() }).optional() }).optional(),
-});
-
-/** The account's posts, newest first, up to `limit` (follows Graph paging). */
 export async function listRecentMedia(igUserId: string, accessToken: string, limit = 10): Promise<InstagramMedia[]> {
-  const media: InstagramMedia[] = [];
-  let after: string | undefined;
-  while (media.length < limit) {
-    const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(igUserId)}/media`), {
-      accessToken,
-      params: { fields: MEDIA_FIELDS, limit: Math.min(MEDIA_PAGE_SIZE, limit - media.length), after },
-    });
-    const parsed = mediaPageSchema.safeParse(res);
-    if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected media response", 502);
-    media.push(...parsed.data.data.map(toMedia));
-    after = parsed.data.paging?.next ? parsed.data.paging.cursors?.after : undefined;
-    if (!after || !parsed.data.data.length) break;
-  }
-  return media.slice(0, limit);
+  const res = await metaRequest<unknown>(graph(`/${encodeURIComponent(igUserId)}/media`), {
+    accessToken,
+    params: { fields: MEDIA_FIELDS, limit },
+  });
+  const parsed = z.object({ data: z.array(mediaItemSchema) }).safeParse(res);
+  if (!parsed.success) throw new MetaApiError("Instagram returned an unexpected media response", 502);
+  return parsed.data.data.map(toMedia);
 }
 
 /** One media object (caption, cover image, permalink) — for posts first seen through a comment webhook. */
