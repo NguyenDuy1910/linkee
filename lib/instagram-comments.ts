@@ -153,7 +153,7 @@ export async function sendReply(opts: {
       ? [
           db.conversation.update({
             where: { id: comment.conversationId },
-            data: { status: "REPLIED", unread: false, publicDraft: null, publicDraftFromAi: false },
+            data: { status: "REPLIED", unread: false, draft: null, draftFromAi: false },
           }),
         ]
       : []),
@@ -249,7 +249,7 @@ export async function sendDm(opts: {
       }),
       db.conversation.update({
         where: { id: convo.id },
-        data: { dmRecipientId: sent.recipientId, status: "SENT_DM", unread: false, dmDraft: null, dmDraftFromAi: false },
+        data: { dmRecipientId: sent.recipientId, status: "SENT_DM", unread: false, draft: null, draftFromAi: false },
       }),
     ]);
     return { ok: true };

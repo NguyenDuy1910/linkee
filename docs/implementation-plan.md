@@ -32,7 +32,7 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
   - Instagram: *Instagram API with Unified Login* (Facebook Login for Business with the
     `INSTAGRAM_CONFIG_ID` configuration, `graph.facebook.com`), permissions `instagram_basic`,
     `instagram_manage_comments`, `instagram_content_publish`, `instagram_manage_messages`
-    (Comment to DM / Reply by DM) set on the configuration (the dialog has no `scope`).
+    (Comment to DM / the DM button in Comments) set on the configuration (the dialog has no `scope`).
     Professional (Business/Creator) accounts only. The code yields a Business Integration System
     User token that never expires (no refresh job); `/me/assigned_instagram_accounts` lists the
     shared Instagram accounts, each stored as its own `SocialAccount` with that token, and every
@@ -62,7 +62,7 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
 ## Files / modules
 
 ```
-app/                      routes (landing, login/signup, dashboard/*, [slug], go/, media/, api/)
+app/                      routes (landing, login/signup, dashboard/*, admin/*, [slug], go/, media/, api/)
 app/dashboard/*/actions.ts server actions per section
 components/{layout,bio,social,comments,publishing}/
 lib/db.ts env.ts auth.ts session.ts password.ts crypto.ts plans.ts jobs.ts worker.ts media.ts
@@ -70,6 +70,8 @@ lib/bio.ts                themes, slug rules
 lib/social/{meta,instagram,facebook,tokens}.ts
 lib/ai/{openai,replies,classify,auto-reply}.ts
 prisma/schema.prisma + migrations/
+lib/data/settings.ts      runtime settings (Admin › Settings: plan limits, upgrade link, AI switch/model, sign-ups)
+lib/data/admin.ts         admin queries/mutations (callers guard with requireAdmin)
 scripts/set-plan.ts       operator utility
 tests/                    vitest unit + fixture tests
 Dockerfile, docker-entrypoint.sh, .github/workflows/release.yml, docker-compose.yml (dev DB), .env.example, README.md

@@ -1,6 +1,7 @@
 import "server-only";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
+import { aiModel } from "@/lib/data/settings";
 import { env } from "@/lib/env";
 
 /**
@@ -57,14 +58,18 @@ const responseSchema = z.object({
   usage: z.object({ prompt_tokens: z.number().optional(), completion_tokens: z.number().optional() }).optional(),
 });
 
-/** Non-streaming chat completion with a timeout and one retry for transient failures. */
-export async function chatCompletion(opts: { messages: ChatMessage[]; maxTokens?: number }): Promise<ChatCompletionResult> {
+/**
+ * Non-streaming chat completion with a timeout and one retry for transient failures. `model`
+ * defaults to the one in Admin › Settings (else OPENAI_MODEL).
+ */
+export async function chatCompletion(opts: { messages: ChatMessage[]; maxTokens?: number; model?: string }): Promise<ChatCompletionResult> {
   const e = env();
   if (!e.OPENAI_API_KEY) throw new AiError("AI replies are not configured (OPENAI_API_KEY is missing).", 0, "auth");
 
+  const model = opts.model ?? (await aiModel());
   const effort = e.OPENAI_REASONING_EFFORT.trim();
   const body = JSON.stringify({
-    model: e.OPENAI_MODEL,
+    model,
     messages: opts.messages,
     max_completion_tokens: opts.maxTokens ?? e.OPENAI_MAX_TOKENS,
     ...(effort ? { reasoning_effort: effort } : {}),
@@ -76,7 +81,7 @@ export async function chatCompletion(opts: { messages: ChatMessage[]; maxTokens?
   let lastError: AiError | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await attemptOnce(body, e.OPENAI_API_KEY, e.OPENAI_TIMEOUT_MS, e.OPENAI_MODEL, started);
+      return await attemptOnce(body, e.OPENAI_API_KEY, e.OPENAI_TIMEOUT_MS, model, started);
     } catch (err) {
       if (!(err instanceof AiError)) throw err;
       lastError = err;

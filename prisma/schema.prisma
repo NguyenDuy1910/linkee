@@ -37,6 +37,10 @@ model User {
   onboardedAt  DateTime?
   /// True once, right after onboarding: My Page shows the welcome notice.
   showWelcome  Boolean      @default(false)
+  /// Can open /admin. Granted in Admin › Users (the first admin is set in SQL).
+  isAdmin      Boolean      @default(false)
+  /// Set when an admin locks the account: no sign-in, sessions ended, public page hidden, automations stop.
+  lockedAt     DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
@@ -224,10 +228,9 @@ model Conversation {
   categoryByYou     Boolean       @default(false)
   status            ConvoStatus   @default(WAITING)
   unread            Boolean       @default(true)
-  publicDraft       String?
-  publicDraftFromAi Boolean       @default(false)
-  dmDraft           String?
-  dmDraftFromAi     Boolean       @default(false)
+  /// The reply box's words: one draft, sent with Post (public reply) or DM.
+  draft             String?
+  draftFromAi       Boolean       @default(false)
   /// Newest event; Comments lists conversations by it.
   lastActivityAt    DateTime      @default(now())
   createdAt         DateTime      @default(now())
@@ -564,4 +567,24 @@ model Job {
 model WorkerHeartbeat {
   id     String   @id
   seenAt DateTime
+}
+
+/// Runtime settings edited in Admin › Settings (one row, id "app"). Missing row = defaults.
+model AppSettings {
+  id                   String   @id @default("app")
+  freeMaxConnections   Int      @default(3)
+  proMaxConnections    Int      @default(10)
+  proAiDraftsPerDay    Int      @default(200)
+  proAutoRepliesPerDay Int      @default(100)
+  /// Where "Contact us to upgrade" goes (https:, mailto:, Zalo link…). Null = copy the contact email.
+  upgradeUrl           String?
+  /// Master switch for AI drafts, Auto-reply and AI categories.
+  aiEnabled            Boolean  @default(true)
+  /// OpenAI model; null = OPENAI_MODEL from the server env.
+  aiModel              String?
+  /// New accounts (any sign-up method). Existing accounts can always log in.
+  signupsOpen          Boolean  @default(true)
+  updatedAt            DateTime @updatedAt
+  /// Admin who saved last (kept when that user is deleted).
+  updatedById          String?
 }

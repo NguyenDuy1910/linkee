@@ -41,10 +41,12 @@ export interface ConnectProviderProps {
   plan: Plan;
   /** Max connections on the user's plan. */
   limit: number;
+  /** Max connections on Pro (the upgrade hint for Free). */
+  proLimit: number;
   children: ReactNode;
 }
 
-export function ConnectProvider({ connectionCount, plan, limit, children }: ConnectProviderProps) {
+export function ConnectProvider({ connectionCount, plan, limit, proLimit, children }: ConnectProviderProps) {
   const pathname = usePathname();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [isOpen, setOpen] = useState(false);
@@ -84,7 +86,7 @@ export function ConnectProvider({ connectionCount, plan, limit, children }: Conn
                   <Modal.Heading>Connection limit reached</Modal.Heading>
                   <p className="lk-modal-desc">
                     Your {planLabel} plan includes up to {limit} connections. Disconnect one
-                    {plan === "PRO" ? "" : ", or upgrade to Pro for up to 10"}.
+                    {plan === "PRO" ? "" : `, or upgrade to Pro for up to ${proLimit}`}.
                   </p>
                 </Modal.Header>
                 <Modal.Footer>

@@ -31,12 +31,13 @@ function sentLabel(e: EventView): string {
 }
 
 export interface ReplyBoxState {
-  mode: ReplyMode;
   text: string;
   /** Show the "AI draft" chip */
   ai: boolean;
   writing: boolean;
   sending: boolean;
+  /** Where the current (or last failed) send goes: Post ("public") or DM. */
+  via: ReplyMode;
   /** Why Instagram refused the last send (shown with Retry), or null. */
   failed: string | null;
   /** Why the AI draft couldn't be written, or null. */
@@ -46,10 +47,9 @@ export interface ReplyBoxState {
 
 export interface CommentHandlers {
   onText: (id: string, text: string) => void;
-  onSubmit: (id: string) => void;
+  onSubmit: (id: string, via: ReplyMode) => void;
   onNewDraft: (id: string) => void;
   onUpgradeAi: () => void;
-  onSwitchMode: (id: string, mode: ReplyMode) => void;
   onSkip: (id: string) => void;
   onClose: (id: string) => void;
   onKeep: (id: string) => void;
@@ -192,7 +192,7 @@ function FollowUp({ e, person, handle, avatarUrl }: { e: EventView; person: stri
   );
 }
 
-/** The reply box under a comment: Post (or Send as DM), New draft, Reply by DM, Skip. */
+/** The reply box under a comment: one draft, sent with Post (under the comment) or DM; New draft, Skip. */
 function ReplyBox({
   c,
   box,
@@ -215,17 +215,22 @@ function ReplyBox({
   on: CommentHandlers;
 }) {
   const id = c.id;
-  const dm = box.mode === "dm";
-  const disabledPost = broken || box.writing || box.sending || !box.text.trim();
+  const empty = broken || box.writing || box.sending || !box.text.trim();
+  const tooLongForDm = box.text.trim().length > DM_MAX;
+  const spin = (label: string) => (
+    <>
+      <Spinner size="sm" color="current" />
+      {label}
+    </>
+  );
   return (
     <form
       className="lk-rb"
       data-rb={id}
-      data-mode={dm ? "private" : "public"}
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        on.onSubmit(id);
+        on.onSubmit(id, "public");
       }}
     >
       {box.confirm ? (
@@ -243,7 +248,7 @@ function ReplyBox({
       <div className="lk-rb__row">
         <UserAvatar name={handle} src={avatarUrl} size={24} />
         <label className="lk-vh" htmlFor={`rb-${id}`}>
-          {dm ? "DM to" : "Reply to"} {c.person}
+          Reply to {c.person}
         </label>
         <div className="lk-rb__field">
           {box.writing ? (
@@ -253,8 +258,8 @@ function ReplyBox({
               id={`rb-${id}`}
               data-rb-text={id}
               rows={1}
-              maxLength={dm ? DM_MAX : REPLY_MAX}
-              placeholder={dm ? `Write a DM to ${c.person}…` : "Write a reply…"}
+              maxLength={REPLY_MAX}
+              placeholder="Write a reply…"
               disabled={broken || box.sending}
               value={box.text}
               onChange={(e) => on.onText(id, e.target.value)}
@@ -278,17 +283,26 @@ function ReplyBox({
             <ArrowsRotateRight aria-hidden />
           </button>
         ) : null}
-        <button type="submit" className="lk-rb__post" disabled={disabledPost} aria-keyshortcuts="Meta+Enter Control+Enter" title={`${dm ? "Send" : "Post"} (⌘↵)`}>
-          {box.sending ? (
-            <>
-              <Spinner size="sm" color="current" />
-              {dm ? "Sending…" : "Posting…"}
-            </>
-          ) : dm ? (
-            "Send"
-          ) : (
-            "Post"
-          )}
+        {c.dmAllowed && !broken ? (
+          <button
+            type="button"
+            className="lk-rb__dm"
+            disabled={empty || tooLongForDm}
+            title={tooLongForDm ? `DMs can be up to ${DM_MAX.toLocaleString("en-US")} characters` : `Send to ${c.person}'s Instagram messages`}
+            onClick={() => on.onSubmit(id, "dm")}
+          >
+            {box.sending && box.via === "dm" ? (
+              spin("Sending…")
+            ) : (
+              <>
+                <Envelope aria-hidden />
+                DM
+              </>
+            )}
+          </button>
+        ) : null}
+        <button type="submit" className="lk-rb__post" disabled={empty} aria-keyshortcuts="Meta+Enter Control+Enter" title="Post under the comment (⌘↵)">
+          {box.sending && box.via === "public" ? spin("Posting…") : "Post"}
         </button>
       </div>
       <div className="lk-rb__foot">
@@ -296,11 +310,6 @@ function ReplyBox({
           <Sparkles aria-hidden />
           AI draft
         </span>
-        {c.dmAllowed && !broken ? (
-          <button type="button" className="lk-rb__link" onClick={() => on.onSwitchMode(id, dm ? "public" : "dm")}>
-            {dm ? "Reply publicly" : "Reply by DM"}
-          </button>
-        ) : null}
         {c.status === "WAITING" ? (
           <button type="button" className="lk-rb__link lk-rb__link--muted" disabled={box.sending} onClick={() => on.onSkip(id)}>
             Skip
@@ -321,7 +330,7 @@ function ReplyBox({
         <p className="lk-rb__err" role="alert" data-post-error>
           <CircleExclamation aria-hidden />
           {box.failed}{" "}
-          <button type="button" className="lk-rb__link" data-retry={id} onClick={() => on.onSubmit(id)}>
+          <button type="button" className="lk-rb__link" data-retry={id} onClick={() => on.onSubmit(id, box.via)}>
             Retry
           </button>
         </p>

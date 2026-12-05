@@ -102,13 +102,16 @@ export async function getPage(userId: string): Promise<Page | null> {
 
 export type PublicPageResult =
   | { status: "ok" | "hidden"; page: PageContent; username: string; userId: string; isPublic: boolean }
-  | { status: "unclaimed" };
+  | { status: "unclaimed" }
+  /** The owner's account is locked by an admin: the page 404s. */
+  | { status: "locked" };
 
 /** The live page at linkee.bio/<username>. "hidden" (Public page off) still carries the page for its owner. */
 export async function getPublicPage(username: string): Promise<PublicPageResult> {
   const slug = username.trim().toLowerCase();
-  const page = await db.bioPage.findUnique({ where: { slug }, include: withLinks });
+  const page = await db.bioPage.findUnique({ where: { slug }, include: { ...withLinks, user: { select: { lockedAt: true } } } });
   if (!page) return { status: "unclaimed" };
+  if (page.user.lockedAt) return { status: "locked" };
   return { status: page.isPublic ? "ok" : "hidden", page: liveContent(page), username: page.slug, userId: page.userId, isPublic: page.isPublic };
 }
 
@@ -228,8 +231,11 @@ export function isCountableVisit(headers: Headers): boolean {
 
 /** A visitor opened linkee.bio/<username>: counts a view for today (UTC) on public pages. */
 export async function recordView(username: string): Promise<void> {
-  const page = await db.bioPage.findUnique({ where: { slug: username.trim().toLowerCase() }, select: { id: true, isPublic: true } });
-  if (!page?.isPublic) return;
+  const page = await db.bioPage.findUnique({
+    where: { slug: username.trim().toLowerCase() },
+    select: { id: true, isPublic: true, user: { select: { lockedAt: true } } },
+  });
+  if (!page?.isPublic || page.user.lockedAt) return;
   await db.$executeRaw`
     INSERT INTO "PageDayStat" ("pageId", "day", "views", "clicks")
     VALUES (${page.id}, (now() AT TIME ZONE 'UTC')::date, 1, 0)
@@ -243,7 +249,7 @@ export async function recordView(username: string): Promise<void> {
  */
 export async function recordClick(linkId: string, count: boolean, viewerId: string | null): Promise<string | null> {
   const link = await db.bioLink.findFirst({
-    where: { id: linkId, isActive: true, page: { isPublic: true } },
+    where: { id: linkId, isActive: true, page: { isPublic: true, user: { lockedAt: null } } },
     select: { id: true, url: true, pageId: true, page: { select: { userId: true } } },
   });
   if (!link || !isSafeLinkUrl(link.url)) return null;

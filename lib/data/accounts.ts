@@ -12,6 +12,7 @@ import {
 import { fail, ok } from "@/lib/data/access";
 import { instagramAccountFields, saveInstagramConnections } from "@/lib/data/connections";
 import { createPageForUser } from "@/lib/data/pages";
+import { getAppSettings } from "@/lib/data/settings";
 import type { Result, User } from "@/lib/data/types";
 import { db } from "@/lib/db";
 import { isGoogleConfigured, isInstagramConfigured } from "@/lib/env";
@@ -43,6 +44,7 @@ export const USER_SELECT = {
   signUpMethod: true,
   onboardedAt: true,
   showWelcome: true,
+  isAdmin: true,
   createdAt: true,
   referredBy: { select: { bioPage: { select: { slug: true } } } },
 } satisfies Prisma.UserSelect;
@@ -59,6 +61,7 @@ export function toUser(row: UserRow): User {
     referredBy: row.referredBy?.bioPage?.slug ?? null,
     onboarded: row.onboardedAt !== null,
     showWelcome: row.showWelcome,
+    isAdmin: row.isAdmin,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -214,8 +217,18 @@ export interface SignUpInput {
 
 const EMAIL_EXISTS: Result<never> = { ok: false, error: "EMAIL_EXISTS", fieldErrors: { email: "An account with this email already exists." } };
 
+/** Admin › Settings closed sign-ups: no new accounts by any method. */
+export const SIGNUPS_CLOSED = "New sign-ups are paused right now. Existing accounts can still log in.";
+/** Admin locked the account: no sign-in by any method. */
+export const ACCOUNT_LOCKED = "This account is locked. Contact hello@linkee.bio.";
+
+async function signupsOpen(): Promise<boolean> {
+  return (await getAppSettings()).signupsOpen;
+}
+
 /** Thrown-free: field problems come back as `fieldErrors` (keys: username, name, email, password). */
 export async function signUpWithEmail(input: SignUpInput): Promise<Result<{ user: User }>> {
+  if (!(await signupsOpen())) return fail(SIGNUPS_CLOSED);
   const username = normalizeUsername(input.username);
   const name = input.name.trim();
   const email = normalizeEmail(input.email);
@@ -252,9 +265,10 @@ export async function logInWithEmail(rawEmail: string, password: string): Promis
   if (!password) fieldErrors.password = "Add your password";
   if (Object.keys(fieldErrors).length) return fail("Check the highlighted fields", fieldErrors);
   if (password.length > PASSWORD_MAX) return fail(LOGIN_MISMATCH);
-  const row = await db.user.findUnique({ where: { email }, select: { id: true, passwordHash: true } });
+  const row = await db.user.findUnique({ where: { email }, select: { id: true, passwordHash: true, lockedAt: true } });
   // Google / Instagram accounts have no password: same answer as a wrong one.
   if (!row?.passwordHash || !(await verifyPassword(password, row.passwordHash))) return fail(LOGIN_MISMATCH);
+  if (row.lockedAt) return fail(ACCOUNT_LOCKED);
   return ok({ user: await loadUser(row.id) });
 }
 
@@ -306,15 +320,18 @@ async function signInWithGoogle(profile: GoogleProfile, ref: string | null | und
   const email = normalizeEmail(profile.email);
   if (!profile.sub || !EMAIL_PATTERN.test(email)) return fail("Google didn't share an email address.");
 
-  const bySub = await db.user.findUnique({ where: { googleSub: profile.sub }, select: { id: true } });
+  const bySub = await db.user.findUnique({ where: { googleSub: profile.sub }, select: { id: true, lockedAt: true } });
+  if (bySub?.lockedAt) return fail(ACCOUNT_LOCKED);
   if (bySub) return ok({ user: await loadUser(bySub.id), isNew: false });
 
-  const byEmail = await db.user.findUnique({ where: { email }, select: { id: true, googleSub: true } });
+  const byEmail = await db.user.findUnique({ where: { email }, select: { id: true, googleSub: true, lockedAt: true } });
+  if (byEmail?.lockedAt) return fail(ACCOUNT_LOCKED);
   if (byEmail) {
     if (!byEmail.googleSub) await db.user.update({ where: { id: byEmail.id }, data: { googleSub: profile.sub } });
     return ok({ user: await loadUser(byEmail.id), isNew: false });
   }
 
+  if (!(await signupsOpen())) return fail(SIGNUPS_CLOSED);
   const name = profile.name.trim().slice(0, DISPLAY_NAME_MAX);
   try {
     const userId = await createWithSuggestedUsername(
@@ -325,7 +342,8 @@ async function signInWithGoogle(profile: GoogleProfile, ref: string | null | und
   } catch (err) {
     // The same Google account finished signing up in another tab a moment ago.
     if (isUniqueViolation(err, "email") || isUniqueViolation(err, "googleSub")) {
-      const existing = await db.user.findFirst({ where: { OR: [{ googleSub: profile.sub }, { email }] }, select: { id: true } });
+      const existing = await db.user.findFirst({ where: { OR: [{ googleSub: profile.sub }, { email }] }, select: { id: true, lockedAt: true } });
+      if (existing?.lockedAt) return fail(ACCOUNT_LOCKED);
       if (existing) return ok({ user: await loadUser(existing.id), isNew: false });
     }
     throw err;
@@ -341,7 +359,7 @@ async function signInWithInstagram(accounts: InstagramLogin[], ref: string | nul
   if (!accounts.length) return fail("Instagram didn't share an account.");
   const linked = await db.socialAccount.findMany({
     where: { provider: "INSTAGRAM", providerAccountId: { in: accounts.map((a) => a.igUserId) } },
-    select: { id: true, userId: true, providerAccountId: true },
+    select: { id: true, userId: true, providerAccountId: true, user: { select: { lockedAt: true } } },
   });
   const ig = accounts.find((a) => linked.some((l) => l.providerAccountId === a.igUserId)) ?? accounts[0];
   const handle = ig.username.trim().replace(/^@/, "").toLowerCase();
@@ -351,11 +369,13 @@ async function signInWithInstagram(accounts: InstagramLogin[], ref: string | nul
 
   const match = linked.find((l) => l.providerAccountId === ig.igUserId);
   if (match) {
+    if (match.user.lockedAt) return fail(ACCOUNT_LOCKED);
     // A fresh token: the connection works again even if it was waiting for Reconnect.
     await db.socialAccount.update({ where: { id: match.id }, data: instagramAccountFields(ig) });
     return ok({ user: await loadUser(match.userId), isNew: false, socialAccountIds: [match.id, ...(await connectOthers(match.userId, others))] });
   }
 
+  if (!(await signupsOpen())) return fail(SIGNUPS_CLOSED);
   const name = (ig.name ?? "").trim().slice(0, DISPLAY_NAME_MAX) || handle;
   let socialAccountId = "";
   let userId: string;
@@ -371,7 +391,8 @@ async function signInWithInstagram(accounts: InstagramLogin[], ref: string | nul
   } catch (err) {
     // The same Instagram account finished signing up in another tab a moment ago.
     if (isUniqueViolation(err, "providerAccountId")) {
-      const existing = await db.socialAccount.findUnique({ where: key, select: { id: true, userId: true } });
+      const existing = await db.socialAccount.findUnique({ where: key, select: { id: true, userId: true, user: { select: { lockedAt: true } } } });
+      if (existing?.user.lockedAt) return fail(ACCOUNT_LOCKED);
       if (existing) return ok({ user: await loadUser(existing.userId), isNew: false, socialAccountIds: [existing.id] });
     }
     throw err;

@@ -4,7 +4,7 @@ import { getAutoReply, getReplyStyle, getUsageToday, listAutomations } from "@/l
 import { listConnections } from "@/lib/data/connections";
 import { getPage } from "@/lib/data/pages";
 import { listPosts } from "@/lib/data/posts";
-import { PLANS } from "@/lib/plans";
+import { getEntitlements } from "@/lib/data/settings";
 import { CommentToDmSection, type PickablePost } from "@/components/automations/comment-to-dm-section";
 import { AutoReplySection } from "@/components/automations/auto-reply-section";
 import { ReplyStyleForm } from "@/components/automations/reply-style-form";
@@ -18,12 +18,13 @@ export default async function AutomationsPage({ searchParams }: PageProps<"/dash
   const { section } = await searchParams;
   const scrollTo = typeof section === "string" ? section : null;
   const pro = user.plan === "PRO";
+  const proPlan = await getEntitlements("PRO");
 
   if (!pro) {
     return (
       <div className="lk-settings lk-auto">
         <h1 className="lk-vh">Automations</h1>
-        <LockedAutomations autoRepliesPerDay={PLANS.PRO.autoRepliesPerDay} />
+        <LockedAutomations autoRepliesPerDay={proPlan.autoRepliesPerDay} />
         <SectionScroll section={scrollTo} />
       </div>
     );
@@ -58,7 +59,7 @@ export default async function AutomationsPage({ searchParams }: PageProps<"/dash
         on={autoReply}
         igState={igState}
         usage={usage}
-        limits={{ aiDrafts: PLANS.PRO.aiSuggestionsPerDay, autoReplies: PLANS.PRO.autoRepliesPerDay }}
+        limits={{ aiDrafts: proPlan.aiSuggestionsPerDay, autoReplies: proPlan.autoRepliesPerDay }}
       />
       <ReplyStyleForm style={style} />
       <SectionScroll section={scrollTo} />

@@ -6,13 +6,12 @@ import { aiUser, countToday, generateReply, QuotaError } from "@/lib/ai/replies"
 import { fail, instagramAccount, isPro, iso, ok } from "@/lib/data/access";
 import { applyAutomation, matchAutomation } from "@/lib/data/automations";
 import { classify, DM_MAX, dmRoute, REPLY_MAX, type ReplyMode } from "@/lib/data/comment-rules";
+import { getEntitlements, isAiAvailable } from "@/lib/data/settings";
 import type { Category, Convo, ConvoEvent, Result, SentBy } from "@/lib/data/types";
 import { db } from "@/lib/db";
-import { isAiConfigured } from "@/lib/env";
 import { Prisma, type ReplySource, type SocialAccount } from "@/lib/generated/prisma/client";
 import { fetchRecentPosts, isOwnComment, sendDm as deliverDm, sendReply, type MediaComments, type SendResult } from "@/lib/instagram-comments";
 import { enqueueJob, PermanentJobError, type JobHandler } from "@/lib/jobs";
-import { entitlements } from "@/lib/plans";
 import { getMedia, type InstagramApiComment, type InstagramMedia } from "@/lib/social/instagram";
 import type { InstagramMessageEvent } from "@/lib/social/instagram-webhook";
 import { describeMetaError, MetaApiError } from "@/lib/social/meta";
@@ -98,7 +97,7 @@ function toConvo(c: ConvoRow, pro: boolean, now: Date): Convo {
     status: c.status,
     unread: c.unread,
     events: timeline.map((x) => x.e),
-    drafts: { public: draft(c.publicDraft, c.publicDraftFromAi), dm: draft(c.dmDraft, c.dmDraftFromAi) },
+    draft: draft(c.draft, c.draftFromAi),
   };
 }
 
@@ -112,9 +111,9 @@ export async function listConvos(userId: string, postId?: string): Promise<Convo
   return rows.map((c) => toConvo(c, pro, now));
 }
 
-/** Whether this server can write AI drafts at all (OPENAI_API_KEY set). */
-export function aiDraftsAvailable(): boolean {
-  return isAiConfigured();
+/** Whether AI drafts can be written at all (OPENAI_API_KEY set and AI on in Admin › Settings). */
+export async function aiDraftsAvailable(): Promise<boolean> {
+  return isAiAvailable();
 }
 
 /** People waiting for an answer, across every post (nav badge). */
@@ -154,6 +153,7 @@ function aiDraftError(err: unknown): string {
     if (err.kind === "plan") return "AI drafts are part of Pro.";
     if (err.kind === "daily_limit") return "You've used today's AI drafts. Write your own reply.";
     if (err.kind === "not_configured") return "AI drafts aren't set up on this server yet. Write your own reply.";
+    if (err.kind === "paused") return "AI drafts are paused right now. Write your own reply.";
     return err.message;
   }
   if (!(err instanceof AiError)) console.error("[comments] AI draft failed:", err instanceof Error ? err.message : err);
@@ -161,11 +161,11 @@ function aiDraftError(err: unknown): string {
 }
 
 /**
- * Writes (or rewrites, for New draft) the AI draft for one reply box and stores it. Pro only; each
- * draft counts toward today's AI drafts. Answers the person's latest comment or DM.
+ * Writes (or rewrites, for New draft) the AI draft for a reply box and stores it. Pro only; each
+ * draft counts toward today's AI drafts. Answers the person's latest comment or DM, in the same
+ * register (a DM gets a DM-style draft); either way it can go out with Post or DM.
  */
-export async function writeAiDraft(userId: string, convoId: string, mode: ReplyMode): Promise<Result<{ text: string; left: number }>> {
-  if (!modeSchema.safeParse(mode).success) return fail("Unknown reply mode.");
+export async function writeAiDraft(userId: string, convoId: string): Promise<Result<{ text: string; left: number }>> {
   const user = await aiUser(userId);
   if (!user?.entitlements.ai) return fail("AI drafts are part of Pro.");
   const convo = await ownedConvo(userId, convoId);
@@ -174,39 +174,39 @@ export async function writeAiDraft(userId: string, convoId: string, mode: ReplyM
   const lastComment = convo.comments.at(-1);
   if (!lastComment) return NOT_FOUND;
   const lastDm = convo.directMessages.filter((m) => m.direction === "IN").at(-1);
-  const latest = lastDm && lastDm.sentAt > lastComment.commentedAt ? lastDm.text : lastComment.text;
-  const current = mode === "dm" ? convo.dmDraft : convo.publicDraft;
+  const theyDmed = !!lastDm && lastDm.sentAt > lastComment.commentedAt;
 
   let text: string;
   try {
     const generated = await generateReply({
       user,
-      comment: { id: lastComment.id, socialAccountId: convo.socialAccountId, text: latest, authorUsername: convo.personUsername, mediaCaption: convo.post.caption || null },
+      comment: {
+        id: lastComment.id,
+        socialAccountId: convo.socialAccountId,
+        text: theyDmed ? lastDm.text : lastComment.text,
+        authorUsername: convo.personUsername,
+        mediaCaption: convo.post.caption || null,
+      },
       purpose: "SUGGESTION",
-      mode,
-      avoid: current,
+      mode: theyDmed ? "dm" : "public",
+      avoid: convo.draft,
     });
     if (generated.skip) return fail("The AI left this one for you. Write your own reply.");
-    text = generated.text.slice(0, mode === "dm" ? DM_MAX : REPLY_MAX);
+    text = generated.text.slice(0, REPLY_MAX);
   } catch (err) {
     return fail(aiDraftError(err));
   }
-  await db.conversation.update({
-    where: { id: convo.id },
-    data: mode === "dm" ? { dmDraft: text, dmDraftFromAi: true } : { publicDraft: text, publicDraftFromAi: true },
-  });
+  await db.conversation.update({ where: { id: convo.id }, data: { draft: text, draftFromAi: true } });
   const used = await countToday(userId, "SUGGESTION");
   return ok({ text, left: Math.max(0, user.entitlements.aiSuggestionsPerDay - used) });
 }
 
 /** Keeps what the creator typed in a reply box (debounced by the UI). */
-export async function saveReplyDraft(userId: string, convoId: string, mode: ReplyMode, text: string, fromAi: boolean): Promise<Result> {
-  if (!modeSchema.safeParse(mode).success) return fail("Unknown reply mode.");
-  const value = typeof text === "string" && text.trim() ? text.slice(0, mode === "dm" ? DM_MAX : REPLY_MAX) : null;
-  const flag = value !== null && fromAi === true;
+export async function saveReplyDraft(userId: string, convoId: string, text: string, fromAi: boolean): Promise<Result> {
+  const value = typeof text === "string" && text.trim() ? text.slice(0, REPLY_MAX) : null;
   const updated = await db.conversation.updateMany({
     where: { id: convoId, userId },
-    data: mode === "dm" ? { dmDraft: value, dmDraftFromAi: flag } : { publicDraft: value, publicDraftFromAi: flag },
+    data: { draft: value, draftFromAi: value !== null && fromAi === true },
   });
   return updated.count ? ok(null) : NOT_FOUND;
 }
@@ -252,11 +252,6 @@ export async function sendDm(userId: string, convoId: string, text: string, opts
   return send(userId, convoId, "dm", text, opts.fromAi);
 }
 
-/** Retry after Instagram refused a reply or DM. */
-export async function retryReply(userId: string, convoId: string, mode: ReplyMode, text: string, opts: { fromAi: boolean }): Promise<Result<Convo>> {
-  return send(userId, convoId, mode, text, opts.fromAi);
-}
-
 export async function skip(userId: string, convoId: string): Promise<Result> {
   const updated = await db.conversation.updateMany({ where: { id: convoId, userId }, data: { status: "SKIPPED", unread: false } });
   if (!updated.count) return NOT_FOUND;
@@ -289,8 +284,8 @@ export async function setCategory(userId: string, convoId: string, category: Cat
 export type PostAllItem = { convoId: string; ok: true } | { convoId: string; ok: false; error: string };
 
 /**
- * Post all: posts the stored public draft of each listed waiting comment on one post, one after
- * another, and reports each. Pro only.
+ * Post all: posts the stored draft of each listed waiting comment on one post as a public reply,
+ * one after another, and reports each. Pro only.
  */
 export async function postAll(userId: string, postId: string, convoIds: string[]): Promise<Result<PostAllItem[]>> {
   if (!(await isPro(userId))) return fail("Post all is part of Pro.");
@@ -298,7 +293,7 @@ export async function postAll(userId: string, postId: string, convoIds: string[]
   if (ig?.status !== "ACTIVE") return RECONNECT;
   const ids = Array.isArray(convoIds) ? convoIds.filter((x): x is string => typeof x === "string").slice(0, 200) : [];
   const rows = await db.conversation.findMany({
-    where: { id: { in: ids }, userId, postId, status: "WAITING", publicDraft: { not: null } },
+    where: { id: { in: ids }, userId, postId, status: "WAITING", draft: { not: null } },
     select: { id: true },
   });
   const list = ids.filter((id) => rows.some((r) => r.id === id));
@@ -309,9 +304,9 @@ export async function postAll(userId: string, postId: string, convoIds: string[]
     // Read again right before sending: an earlier Post all or a reply elsewhere may have answered it.
     const convo = await db.conversation.findUnique({
       where: { id },
-      select: { status: true, publicDraft: true, publicDraftFromAi: true, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
+      select: { status: true, draft: true, draftFromAi: true, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
     });
-    const text = convo?.publicDraft?.trim();
+    const text = convo?.draft?.trim();
     const target = convo?.comments[0];
     if (!convo || convo.status !== "WAITING" || !text || !target) continue;
     const bad = checkText(text, "public");
@@ -319,7 +314,7 @@ export async function postAll(userId: string, postId: string, convoIds: string[]
       results.push({ convoId: id, ok: false, error: bad });
       continue;
     }
-    const sent = await sendReply({ commentId: target.id, text, source: convo.publicDraftFromAi ? "AI" : "MANUAL" });
+    const sent = await sendReply({ commentId: target.id, text, source: convo.draftFromAi ? "AI" : "MANUAL" });
     results.push(sent.ok ? { convoId: id, ok: true } : { convoId: id, ok: false, error: sent.error });
     if (!sent.ok && sent.needsReconnect) break;
   }
@@ -439,10 +434,8 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
     const reopen = {
       status: "WAITING" as const,
       unread: true,
-      publicDraft: null,
-      publicDraftFromAi: false,
-      dmDraft: null,
-      dmDraftFromAi: false,
+      draft: null,
+      draftFromAi: false,
       lastActivityAt: at,
       aiCategory: ruled,
       ...(existing?.categoryByYou ? {} : { category: ruled }),
@@ -490,10 +483,12 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
   }
   if (!stored.newest || account.status !== "ACTIVE") return true;
 
+  // A locked account keeps its comments, but nothing answers or classifies them.
+  const user = await db.user.findUnique({ where: { id: account.userId }, select: { plan: true, lockedAt: true } });
+  if (!user || user.lockedAt) return true;
   const automation = await matchAutomation(account.userId, { postId: stored.postId, text, at });
   if (automation) await applyAutomation(stored.commentId, automation.id);
-  const user = await db.user.findUnique({ where: { id: account.userId }, select: { plan: true } });
-  if (user && entitlements(user.plan).ai && isAiConfigured()) {
+  if ((await getEntitlements(user.plan)).ai && (await isAiAvailable())) {
     await enqueueJob(
       "instagram.classify",
       { commentId: stored.commentId, autoReply: !automation && account.autoReplyEnabled },
@@ -530,10 +525,8 @@ export async function ingestInstagramMessage(ev: InstagramMessageEvent): Promise
           dmRecipientId: convo.dmRecipientId ?? ev.senderId,
           status: "WAITING",
           unread: true,
-          publicDraft: null,
-          publicDraftFromAi: false,
-          dmDraft: null,
-          dmDraftFromAi: false,
+          draft: null,
+          draftFromAi: false,
           lastActivityAt: ev.sentAt > convo.lastActivityAt ? ev.sentAt : convo.lastActivityAt,
         },
       }),

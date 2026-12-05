@@ -5,7 +5,7 @@ import { getReplyAvatar } from "@/lib/data/comments";
 import { listConnections } from "@/lib/data/connections";
 import { getPost, getPostDraft } from "@/lib/data/posts";
 import { requireUser } from "@/lib/data/session";
-import { PLANS } from "@/lib/plans";
+import { getEntitlements } from "@/lib/data/settings";
 
 export const metadata: Metadata = { title: "New post" };
 
@@ -17,7 +17,7 @@ export default async function NewPostPage({ searchParams }: PageProps<"/dashboar
   const from = fromRaw && (await getPost(user.id, fromRaw)) ? fromRaw : null;
   const back = `/dashboard/comments${from ? `?post=${encodeURIComponent(from)}` : ""}`;
 
-  if (!PLANS[user.plan].publishing) redirect(`/dashboard/comments?upgrade=new-post${from ? `&post=${encodeURIComponent(from)}` : ""}`);
+  if (!(await getEntitlements(user.plan)).publishing) redirect(`/dashboard/comments?upgrade=new-post${from ? `&post=${encodeURIComponent(from)}` : ""}`);
   const connections = await listConnections(user.id);
   if (!connections.some((c) => c.status === "CONNECTED")) redirect(back);
 

@@ -17,6 +17,7 @@
 @import "../styles/analytics.css";
 @import "../styles/referrals.css";
 @import "../styles/settings.css";
+@import "../styles/admin.css";
 
 @theme inline {
   --font-sans: var(--font-geologica), ui-sans-serif, system-ui, sans-serif;

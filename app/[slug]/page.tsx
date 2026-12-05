@@ -2,6 +2,7 @@ import { EyeSlash, Pencil } from "@gravity-ui/icons";
 import { buttonVariants, Chip } from "@heroui/react";
 import type { Metadata, Viewport } from "next";
 import NextLink from "next/link";
+import { notFound } from "next/navigation";
 import { cache } from "react";
 import { BioPage } from "@/components/bio/bio-page";
 import { UnavailablePage, UnclaimedPage } from "@/components/public/page-states";
@@ -19,6 +20,7 @@ const resolve = cache(async (rawSlug: string) => {
   const slug = decodeURIComponent(rawSlug).trim().toLowerCase();
   const r = await getPublicPage(slug);
   if (r.status === "unclaimed") return (await checkUsername(slug)).available ? ({ kind: "unclaimed", slug } as const) : ({ kind: "unavailable" } as const);
+  if (r.status === "locked") notFound();
   const viewer = await getCurrentUser();
   const own = viewer?.id === r.userId;
   if (r.status === "hidden" && !own) return { kind: "unavailable", hidden: true } as const;

@@ -110,7 +110,6 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
 .lk-rb__row > .lk-avatar { flex: none; margin: 0 4px 7px 0; }
 .lk-rb__field { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 38px; padding: 0 12px; border: 1px solid var(--separator); border-radius: 12px; background: var(--surface); transition: border-color 120ms, box-shadow 120ms; }
 .lk-rb__field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 14%, transparent); }
-.lk-rb[data-mode="private"] .lk-rb__field { background: color-mix(in oklab, var(--accent) 4%, var(--surface)); }
 .lk-rb__field textarea { flex: 1; min-width: 0; border: 0; padding: 8px 0; background: none; font: inherit; font-size: 14px; line-height: 1.45; color: var(--foreground); resize: none; outline: none; field-sizing: content; max-height: 160px; box-shadow: none; }
 .lk-rb__field textarea:disabled { color: var(--muted); }
 .lk-rb__writing { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent-soft-foreground); padding: 9px 0; }
@@ -122,6 +121,11 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
 .lk-rb__post { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; margin-bottom: 2px; padding: 0 16px; border: 0; border-radius: 99px; background: var(--accent); color: var(--accent-foreground); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: opacity 120ms; }
 .lk-rb__post:disabled { opacity: 0.4; cursor: default; }
 .lk-rb__post .spinner { width: 13px; height: 13px; }
+.lk-rb__dm { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 34px; margin-bottom: 2px; padding: 0 14px; border: 1px solid var(--separator); border-radius: 99px; background: var(--surface); color: var(--foreground); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 120ms, opacity 120ms; }
+.lk-rb__dm:hover:not(:disabled) { background: var(--default); }
+.lk-rb__dm:disabled { opacity: 0.4; cursor: default; }
+.lk-rb__dm svg { width: 14px; height: 14px; }
+.lk-rb__dm .spinner { width: 13px; height: 13px; }
 .lk-rb__foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; min-height: 20px; padding-left: 34px; font-size: 12px; color: var(--muted); }
 .lk-rb__ai { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-soft-foreground); font-weight: 500; }
 .lk-rb__ai[hidden] { display: none; }
@@ -161,7 +165,7 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
   .lk-rb__foot, .lk-rb__err { padding-left: 0; }
   .lk-rb__confirm { margin-left: 0; }
   .lk-rb__row > .lk-avatar { display: none; }
-  /* The field gets the full width; New draft and Post sit under it on the right. */
+  /* The field gets the full width; New draft, DM and Post sit under it on the right. */
   .lk-rb__row { flex-wrap: wrap; justify-content: flex-end; }
   .lk-rb__field { flex-basis: 100%; }
 }

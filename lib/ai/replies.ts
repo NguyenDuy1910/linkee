@@ -1,9 +1,10 @@
 import "server-only";
 import { chatCompletion, AiError, type ChatCompletionResult, type ChatMessage } from "@/lib/ai/openai";
 import { db } from "@/lib/db";
+import { aiModel, getEntitlements, isAiAvailable } from "@/lib/data/settings";
 import { env, isAiConfigured } from "@/lib/env";
 import type { AiPurpose, AiSettings, BrandTone } from "@/lib/generated/prisma/client";
-import { entitlements, UPGRADE_MESSAGE, type Entitlements } from "@/lib/plans";
+import { UPGRADE_MESSAGE, type Entitlements } from "@/lib/plans";
 
 export const MAX_REPLY_CHARS = 300;
 /** Private replies may be longer than public ones (Instagram allows 1,000). */
@@ -14,10 +15,10 @@ const BRAND_CONTEXT_LIMIT = 500;
 
 export type AiUser = { id: string; entitlements: Entitlements };
 
-/** The user's plan limits for AI calls, or null when the user is gone. */
+/** The user's plan limits for AI calls, or null when the user is gone or locked. */
 export async function aiUser(userId: string): Promise<AiUser | null> {
-  const user = await db.user.findUnique({ where: { id: userId }, select: { plan: true } });
-  return user ? { id: userId, entitlements: entitlements(user.plan) } : null;
+  const user = await db.user.findUnique({ where: { id: userId }, select: { plan: true, lockedAt: true } });
+  return user && !user.lockedAt ? { id: userId, entitlements: await getEntitlements(user.plan) } : null;
 }
 
 // ───────────────────────────── Pure prompt helpers ─────────────────────────────
@@ -146,7 +147,7 @@ export async function getAiSettings(userId: string): Promise<AiSettings> {
 export class QuotaError extends Error {
   constructor(
     message: string,
-    readonly kind: "plan" | "not_configured" | "rate_limit" | "daily_limit",
+    readonly kind: "plan" | "not_configured" | "paused" | "rate_limit" | "daily_limit",
   ) {
     super(message);
     this.name = "QuotaError";
@@ -168,7 +169,11 @@ export async function countToday(userId: string, purpose: AiPurpose): Promise<nu
  */
 export async function assertAiAllowed(user: AiUser, purpose: AiPurpose): Promise<void> {
   if (!user.entitlements.ai) throw new QuotaError(UPGRADE_MESSAGE, "plan");
-  if (!isAiConfigured()) throw new QuotaError("AI replies aren't configured on this server yet (OPENAI_API_KEY is missing).", "not_configured");
+  if (!(await isAiAvailable())) {
+    throw isAiConfigured()
+      ? new QuotaError("AI is paused right now.", "paused")
+      : new QuotaError("AI replies aren't configured on this server yet (OPENAI_API_KEY is missing).", "not_configured");
+  }
   if (purpose === "CLASSIFY") return;
 
   const [lastMinute, today] = await Promise.all([
@@ -245,15 +250,16 @@ export async function recordedCompletion<T>(
   parse: (content: string) => T | null,
 ): Promise<{ value: T; model: string }> {
   const started = Date.now();
+  const model = await aiModel();
   let result: ChatCompletionResult;
   try {
-    result = await chatCompletion(request);
+    result = await chatCompletion({ ...request, model });
   } catch (err) {
     const spent = err instanceof AiError ? err.usage : undefined;
     await db.aiUsage.create({
       data: {
         ...usage,
-        model: spent?.model ?? env().OPENAI_MODEL,
+        model: spent?.model ?? model,
         promptTokens: spent?.promptTokens ?? null,
         completionTokens: spent?.completionTokens ?? null,
         costUsd: spent?.costUsd ?? null,

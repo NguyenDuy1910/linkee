@@ -20,7 +20,7 @@ export interface CommentsScreenProps {
   autoReplyOn: boolean;
   /** AI drafts left today (Pro). */
   aiLeft: number;
-  /** False when this server has no AI configured: no AI drafts, no New draft button. */
+  /** False when AI is unavailable (no key on this server, or paused in Admin): no AI drafts, no New draft button. */
   aiAvailable: boolean;
   posts: PostView[];
   convos: ConvoView[];

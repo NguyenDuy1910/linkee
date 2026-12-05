@@ -32,7 +32,7 @@ export function Row({ label, htmlFor, error, children }: RowProps) {
         {children}
         {error ? (
           <div className="lk-field__meta">
-            <span className="field-error" role="alert" id={errorId}>
+            <span className="field-error" data-visible="true" role="alert" id={errorId}>
               <CircleExclamation className="lk-icon" aria-hidden />
               {error}
             </span>

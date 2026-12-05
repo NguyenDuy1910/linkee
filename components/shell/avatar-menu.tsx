@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightFromSquare, Gear, PersonPlus } from "@gravity-ui/icons";
+import { ArrowRightFromSquare, Gear, PersonPlus, Shield } from "@gravity-ui/icons";
 import { Chip, Dropdown, Label, Separator } from "@heroui/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTransition } from "react";
@@ -13,9 +13,11 @@ export interface ShellUser {
   email: string;
   plan: Plan;
   avatarUrl: string | null;
+  /** Shows the Admin item. */
+  isAdmin: boolean;
 }
 
-/** Account menu: identity header · Referrals · Settings · Log out (same on desktop and phones). */
+/** Account menu: identity header · Referrals · Settings · Admin (admins only) · Log out (same on desktop and phones). */
 export function AvatarMenu({ user }: { user: ShellUser }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -46,6 +48,7 @@ export function AvatarMenu({ user }: { user: ShellUser }) {
           onAction={(key) => {
             if (key === "referrals") router.push("/dashboard/referrals");
             if (key === "settings") router.push("/dashboard/settings");
+            if (key === "admin") router.push("/admin");
             if (key === "logout") startTransition(() => logOutAction());
           }}
         >
@@ -57,6 +60,12 @@ export function AvatarMenu({ user }: { user: ShellUser }) {
             <Gear className="lk-icon lk-muted" aria-hidden />
             <Label>Settings</Label>
           </Dropdown.Item>
+          {user.isAdmin ? (
+            <Dropdown.Item id="admin" textValue="Admin">
+              <Shield className="lk-icon lk-muted" aria-hidden />
+              <Label>Admin</Label>
+            </Dropdown.Item>
+          ) : null}
           <Separator className="lk-account-menu__sep" />
           <Dropdown.Item id="logout" textValue="Log out">
             <ArrowRightFromSquare className="lk-icon lk-muted" aria-hidden />

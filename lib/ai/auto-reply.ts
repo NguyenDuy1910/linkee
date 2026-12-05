@@ -1,13 +1,13 @@
 import "server-only";
 import { z } from "zod";
 import { AiError } from "@/lib/ai/openai";
-import { generateReply, getAiSettings, QuotaError, type AiUser, type GeneratedReply } from "@/lib/ai/replies";
+import { aiUser, generateReply, getAiSettings, QuotaError, type GeneratedReply } from "@/lib/ai/replies";
 import { db } from "@/lib/db";
+import { isAiAvailable } from "@/lib/data/settings";
 import { isOwnComment, sendReply } from "@/lib/instagram-comments";
 import { isAiConfigured } from "@/lib/env";
 import type { ConnectionStatus } from "@/lib/generated/prisma/client";
 import { PermanentJobError, type JobHandler } from "@/lib/jobs";
-import { entitlements } from "@/lib/plans";
 
 /** Auto-replies only answer fresh comments. */
 export const AUTO_REPLY_MAX_AGE_MS = 24 * 60 * 60_000;
@@ -16,14 +16,16 @@ export const AUTO_REPLY_MAX_AGE_MS = 24 * 60 * 60_000;
  * Unmet prerequisites for turning Auto-reply on (empty = allowed); the Auto-reply switch in
  * Automations shows the first one.
  */
-export function autoReplyBlockers(
+export async function autoReplyBlockers(
   account: { status: ConnectionStatus; webhooksSubscribed: boolean },
   user: { entitlements: { ai: boolean } },
   workerHealthy: boolean,
-): string[] {
+): Promise<string[]> {
   const reasons: string[] = [];
   if (!user.entitlements.ai) reasons.push("Auto-replies are part of Linkee Pro.");
-  if (!isAiConfigured()) reasons.push("AI isn't configured on this server (OPENAI_API_KEY).");
+  if (!(await isAiAvailable())) {
+    reasons.push(isAiConfigured() ? "AI is paused right now, so Auto-reply can't run." : "AI isn't configured on this server (OPENAI_API_KEY).");
+  }
   if (account.status !== "ACTIVE") reasons.push("Reconnect this account first.");
   if (!account.webhooksSubscribed) {
     reasons.push("Real-time comment updates aren't active for this account. They need a Live Meta app with Advanced Access for comments; reconnect once that's approved.");
@@ -75,7 +77,7 @@ export const handleAutoReply: JobHandler = async (payload) => {
   const comment = await db.instagramComment.findUnique({
     where: { id: commentId },
     include: {
-      socialAccount: { include: { user: { select: { id: true, plan: true } } } },
+      socialAccount: true,
       conversation: {
         select: { status: true, category: true, post: { select: { caption: true } }, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
       },
@@ -86,7 +88,8 @@ export const handleAutoReply: JobHandler = async (payload) => {
   const account = comment.socialAccount;
   if (account.status !== "ACTIVE") return skip(commentId, "account needs reconnect");
   if (!account.autoReplyEnabled) return skip(commentId, "auto-reply off");
-  const user: AiUser = { id: account.user.id, entitlements: entitlements(account.user.plan) };
+  const user = await aiUser(account.userId);
+  if (!user) return skip(commentId, "user gone or locked");
   if (!user.entitlements.ai) return skip(commentId, "plan without AI");
   if (comment.status !== "NEW" || convo.status !== "WAITING") return skip(commentId, "already handled");
   if (convo.comments[0]?.id !== comment.id) return skip(commentId, "a newer comment arrived");

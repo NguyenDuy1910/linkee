@@ -264,7 +264,7 @@ Primary CTA phải dùng cùng token/component, chữ trắng có contrast đạ
 2. Đồng bộ `Jump to screen`: Comments và New post dùng cùng visual state; mỗi nút chỉ highlight đúng màn của nó.
 3. AI draft inline cho mỗi comment Waiting, `New draft`, `Post all N` có xác nhận, per-item retry, phân trang 20 comment.
 4. Reply style ở trang Automations; Comments chỉ hiển thị "Auto-reply on/off" link sang đó.
-5. Giữ category, Skip, DM ("Reply by DM" / "Reply publicly").
+5. Giữ category, Skip, DM: một ô trả lời, hai nút gửi `[✉ DM] [Post]` (không còn chọn mode "Reply by DM" / "Reply publicly").
 
 **Files:** `ux_preview/scripts/app.js`, `views-comments.js`, `tour-catalog.js`, `styles/app.css`; production `app/dashboard/comments/**`, `components/comments/**`, `lib/ai/**`.
 
