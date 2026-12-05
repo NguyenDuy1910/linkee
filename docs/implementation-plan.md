@@ -89,6 +89,6 @@ homelab repo: stacks/linkee (app), stacks/postgres (database `linkee` via postgr
 ## Deployment
 
 Production runs on the homelab (see its README): image `ghcr.io/nguyenduy1910/linkee`
-built by `release.yml`, pinned by homelab `bump-image`, Traefik + Cloudflare Tunnel at
+built by `release.yml` and pinned by hand in the homelab's `stacks/linkee`, Traefik + Cloudflare Tunnel at
 `https://linkee.<BASE_DOMAIN>` (public subdomain). Database `linkee` on the shared
 `homelab-postgres`; migrations run at container start.

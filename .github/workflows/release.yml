@@ -1,7 +1,7 @@
 name: release
 
-# main → checks → image ghcr.io/<owner>/linkee:sha-<7> → homelab bump-image → deploy.
-# Needs repo secret HOMELAB_DISPATCH_TOKEN (fine-grained, Contents: read/write on the homelab repo).
+# main → checks → image ghcr.io/<owner>/linkee:sha-<7>. The homelab deploys it once
+# stacks/linkee/compose.yaml in the homelab repo is pinned to that tag.
 on:
   push:
     branches: [main]
@@ -40,8 +40,6 @@ jobs:
   image:
     needs: check
     runs-on: ubuntu-24.04
-    outputs:
-      image: ${{ steps.ref.outputs.image }}
     steps:
       - uses: actions/checkout@v7
       - name: Image reference
@@ -62,16 +60,3 @@ jobs:
           tags: ${{ steps.ref.outputs.image }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
-  deploy:
-    needs: image
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Deploy to homelab
-        env:
-          GH_TOKEN: ${{ secrets.HOMELAB_DISPATCH_TOKEN }}
-          IMAGE: ${{ needs.image.outputs.image }}
-        run: |
-          gh api repos/NguyenDuy1910/homelab/dispatches -f event_type=bump-image \
-            -f 'client_payload[stack]=linkee' -f 'client_payload[service]=linkee' \
-            -f "client_payload[image]=${IMAGE}"
