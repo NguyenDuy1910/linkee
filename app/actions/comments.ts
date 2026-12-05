@@ -8,22 +8,22 @@ import type { Category, Convo, Result } from "@/lib/data/types";
 
 /** Comments screen Server Functions. Anything that changes who is waiting refreshes the page (and nav badge). */
 
-export async function writeAiDraftAction(convoId: string, mode: ReplyMode): Promise<Result<{ text: string; left: number }>> {
+export async function writeAiDraftAction(convoId: string): Promise<Result<{ text: string; left: number }>> {
   const user = await requireUser();
-  return comments.writeAiDraft(user.id, convoId, mode);
+  return comments.writeAiDraft(user.id, convoId);
 }
 
-export async function saveReplyDraftAction(convoId: string, mode: ReplyMode, text: string, fromAi: boolean): Promise<Result> {
+export async function saveReplyDraftAction(convoId: string, text: string, fromAi: boolean): Promise<Result> {
   const user = await requireUser();
-  return comments.saveReplyDraft(user.id, convoId, mode, text, fromAi);
+  return comments.saveReplyDraft(user.id, convoId, text, fromAi);
 }
 
-export async function sendReplyAction(input: { convoId: string; mode: ReplyMode; text: string; fromAi: boolean; retry?: boolean }): Promise<Result<Convo>> {
+/** Sends the reply box's words: `via` "public" = Post (under the comment), "dm" = DM. */
+export async function sendReplyAction(input: { convoId: string; via: ReplyMode; text: string; fromAi: boolean }): Promise<Result<Convo>> {
   const user = await requireUser();
   const opts = { fromAi: input.fromAi };
-  const res = input.retry
-    ? await comments.retryReply(user.id, input.convoId, input.mode, input.text, opts)
-    : input.mode === "dm"
+  const res =
+    input.via === "dm"
       ? await comments.sendDm(user.id, input.convoId, input.text, opts)
       : await comments.postReply(user.id, input.convoId, input.text, opts);
   // Also on failure: Instagram may have asked for Reconnect, which the page shows.
@@ -58,7 +58,7 @@ export async function postAllAction(
   items: { convoId: string; text: string; fromAi: boolean }[],
 ): Promise<Result<comments.PostAllItem[]>> {
   const user = await requireUser();
-  for (const item of items) await comments.saveReplyDraft(user.id, item.convoId, "public", item.text, item.fromAi);
+  for (const item of items) await comments.saveReplyDraft(user.id, item.convoId, item.text, item.fromAi);
   const res = await comments.postAll(user.id, postId, items.map((i) => i.convoId));
   refresh();
   return res;

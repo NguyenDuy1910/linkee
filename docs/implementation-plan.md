@@ -32,7 +32,7 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
   - Instagram: *Instagram API with Unified Login* (Facebook Login for Business with the
     `INSTAGRAM_CONFIG_ID` configuration, `graph.facebook.com`), permissions `instagram_basic`,
     `instagram_manage_comments`, `instagram_content_publish`, `instagram_manage_messages`
-    (Comment to DM / Reply by DM) set on the configuration (the dialog has no `scope`).
+    (Comment to DM / the DM button in Comments) set on the configuration (the dialog has no `scope`).
     Professional (Business/Creator) accounts only. The code yields a Business Integration System
     User token that never expires (no refresh job); `/me/assigned_instagram_accounts` lists the
     shared Instagram accounts, each stored as its own `SocialAccount` with that token, and every

@@ -17,7 +17,7 @@ import {
 } from "@/app/actions/comments";
 import { LogoFacebook, LogoInstagram } from "@/components/icons/brand-icons";
 import { notify, useConnect, useUpgrade } from "@/components/ui";
-import { CATEGORIES, categoryLabel, isIncoming, type ReplyMode } from "@/lib/data/comment-rules";
+import { CATEGORIES, categoryLabel, DM_MAX, isIncoming, type ReplyMode } from "@/lib/data/comment-rules";
 import type { Category } from "@/lib/data/types";
 import { CommentItem, type CommentHandlers, type ReplyBoxState } from "./comment-item";
 import { MediaThumb } from "./media-thumb";
@@ -34,8 +34,8 @@ import type { CommentsScreenProps, ConvoView, PostView } from "./types";
 const PAGE = 20; // waiting comments shown at once; "Show 20 more" reveals the next ones
 type Filter = "ALL" | Category;
 type Box = { text: string; ai: boolean; edited: boolean };
-/** A reply box's words per mode. `key` = the comment it answers, so a new comment starts fresh. */
-type DraftState = { key: string; mode: ReplyMode; public: Box; dm: Box };
+/** A reply box's words. `key` = the comment it answers, so a new comment starts fresh. */
+type DraftState = Box & { key: string };
 type Bulk = { postId: string; phase: "confirm" } | { postId: string; phase: "sending"; done: number; total: number };
 
 const EMPTY: Box = { text: "", ai: false, edited: false };
@@ -59,10 +59,9 @@ const toggle = (set: Set<string>, id: string, on: boolean) => {
 const isBusy = (p: PostView) => p.targets.some((t) => t.status === "PENDING" || t.status === "PUBLISHING");
 const shortCaption = (caption: string) => `${caption.split(" ").slice(0, 4).join(" ")}…`;
 
-/** The box as the server left it (drafts are stored per comment and mode). */
+/** The box as the server left it (one stored draft per conversation). */
 function fromServer(c: ConvoView): DraftState {
-  const box = (d: ConvoView["drafts"]["public"]): Box => (d ? { text: d.text, ai: d.fromAi, edited: false } : EMPTY);
-  return { key: lastInKey(c), mode: "public", public: box(c.drafts.public), dm: box(c.drafts.dm) };
+  return { key: lastInKey(c), ...(c.draft ? { text: c.draft.text, ai: c.draft.fromAi, edited: false } : EMPTY) };
 }
 function draftFor(c: ConvoView, drafts: Record<string, DraftState>): DraftState {
   const d = drafts[c.id];
@@ -96,6 +95,8 @@ export function CommentsScreen(props: CommentsScreenProps) {
   const [gen, setGen] = useState<Set<string>>(new Set());
   const [aiErr, setAiErr] = useState<Record<string, string>>({});
   const [rowState, setRowState] = useState<Record<string, "sending" | "failed">>({});
+  /** Where each box's last send went: Post ("public") or DM. Retry goes the same way. */
+  const [sentVia, setSentVia] = useState<Record<string, ReplyMode>>({});
   const [sendErr, setSendErr] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [stay, setStay] = useState<Set<string>>(new Set());
@@ -156,7 +157,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
   const hasBox = (c: ConvoView) => c.status === "WAITING" || open.has(c.id);
   const ready = top.filter((c) => {
     const d = draftFor(c, drafts);
-    return c.status === "WAITING" && d.mode === "public" && d.public.text.trim() && !gen.has(c.id) && rowState[c.id] !== "sending";
+    return c.status === "WAITING" && d.text.trim() && !gen.has(c.id) && rowState[c.id] !== "sending";
   });
   const igOnPost = !!post && post.targets.some((t) => t.provider === "INSTAGRAM");
   const activeId = active && top.concat(rest).some((c) => c.id === active && hasBox(c)) ? active : (top.find(hasBox)?.id ?? null);
@@ -196,16 +197,15 @@ export function CommentsScreen(props: CommentsScreenProps) {
   }
   const convoById = (id: string) => live.current.convos.find((c) => c.id === id);
 
-  // Typing is saved debounced (per box and mode) so drafts survive a reload.
+  // Typing is saved debounced (per box) so drafts survive a reload.
   const saveTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
-  function saveLater(id: string, mode: ReplyMode, box: Box) {
-    const key = `${id}:${mode}`;
-    clearTimeout(saveTimers.current.get(key));
+  function saveLater(id: string, box: Box) {
+    clearTimeout(saveTimers.current.get(id));
     saveTimers.current.set(
-      key,
+      id,
       setTimeout(() => {
-        saveTimers.current.delete(key);
-        void saveReplyDraftAction(id, mode, box.text, box.ai);
+        saveTimers.current.delete(id);
+        void saveReplyDraftAction(id, box.text, box.ai);
       }, 600),
     );
   }
@@ -214,17 +214,17 @@ export function CommentsScreen(props: CommentsScreenProps) {
   const queue = useRef<string[]>([]);
   const runId = useRef(0);
   const pumping = useRef<number | null>(null);
-  const tried = useRef(new Set<string>()); // `${id}:${key}:${mode}` already auto-drafted
+  const tried = useRef(new Set<string>()); // `${id}:${key}` already auto-drafted
   const streams = useRef(new Map<string, number>()); // typing cancels a draft streaming into the box
   const runCount = useRef({ done: 0, total: 0 });
 
-  async function writeDraft(id: string, mode: ReplyMode): Promise<boolean> {
+  async function writeDraft(id: string): Promise<boolean> {
     const c = convoById(id);
     if (!c) return false;
     setGen((s) => toggle(s, id, true));
     setAiErr((s) => without(s, id));
     setConfirmFor((f) => (f === id ? null : f));
-    const res = await writeAiDraftAction(id, mode);
+    const res = await writeAiDraftAction(id);
     if (!mounted.current) return false;
     setGen((s) => toggle(s, id, false));
     if (!res.ok) {
@@ -233,17 +233,17 @@ export function CommentsScreen(props: CommentsScreenProps) {
     }
     setLeftOverride(res.data.left);
     const full = res.data.text;
-    const token = (streams.current.get(`${id}:${mode}`) ?? 0) + 1;
-    streams.current.set(`${id}:${mode}`, token);
+    const token = (streams.current.get(id) ?? 0) + 1;
+    streams.current.set(id, token);
     // Stream it in, like the model does; stop if the creator starts typing.
     for (let i = 4; i < full.length; i += 4) {
-      if (!mounted.current || streams.current.get(`${id}:${mode}`) !== token) return true;
+      if (!mounted.current || streams.current.get(id) !== token) return true;
       const text = full.slice(0, i);
-      updateDraft(c, (d) => ({ ...d, [mode]: { text, ai: true, edited: false } }));
+      updateDraft(c, (d) => ({ ...d, text, ai: true, edited: false }));
       await sleep(12);
     }
-    if (streams.current.get(`${id}:${mode}`) !== token) return true;
-    updateDraft(c, (d) => ({ ...d, [mode]: { text: full, ai: true, edited: false } }));
+    if (streams.current.get(id) !== token) return true;
+    updateDraft(c, (d) => ({ ...d, text: full, ai: true, edited: false }));
     return true;
   }
 
@@ -254,8 +254,8 @@ export function CommentsScreen(props: CommentsScreenProps) {
       const c = convoById(id);
       if (!c || queue.current.includes(id) || now.gen.has(id)) return false;
       const d = draftFor(c, now.drafts);
-      const key = `${id}:${d.key}:public`;
-      if (d.public.text.trim() || tried.current.has(key)) return false;
+      const key = `${id}:${d.key}`;
+      if (d.text.trim() || tried.current.has(key)) return false;
       tried.current.add(key);
       return true;
     });
@@ -279,11 +279,11 @@ export function CommentsScreen(props: CommentsScreenProps) {
       }
       const id = queue.current.shift() as string;
       const c = convoById(id);
-      if (!c || c.status !== "WAITING" || draftFor(c, live.current.drafts).public.text.trim()) {
+      if (!c || c.status !== "WAITING" || draftFor(c, live.current.drafts).text.trim()) {
         runCount.current.done += 1;
         continue;
       }
-      const ok = await writeDraft(id, "public");
+      const ok = await writeDraft(id);
       if (runId.current !== me) break;
       runCount.current.done += 1;
       setRun({ ...runCount.current, on: true });
@@ -300,7 +300,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
   function untryQueue() {
     for (const id of queue.current) {
       const c = convoById(id);
-      if (c) tried.current.delete(`${id}:${draftFor(c, live.current.drafts).key}:public`);
+      if (c) tried.current.delete(`${id}:${draftFor(c, live.current.drafts).key}`);
     }
     queue.current = [];
   }
@@ -378,40 +378,39 @@ export function CommentsScreen(props: CommentsScreenProps) {
     if (next) focusReq.current = { id: next.id, target: "box" };
   }
 
-  function markAnswered(id: string, mode: ReplyMode) {
+  function markAnswered(id: string) {
     setRowState((r) => without(r, id));
     setOpen((s) => toggle(s, id, false));
     setAiErr((s) => without(s, id));
     setStay((s) => toggle(s, id, true));
     const c = convoById(id);
-    if (c) updateDraft(c, (d) => ({ ...d, mode: "public", [mode]: EMPTY }));
+    if (c) updateDraft(c, (d) => ({ ...d, ...EMPTY }));
   }
 
-  async function postRow(id: string) {
+  /** Sends the box's words: Post (a public reply under the comment) or DM. */
+  async function postRow(id: string, via: ReplyMode) {
     const c = convoById(id);
     if (!c) return;
     const d = draftFor(c, live.current.drafts);
-    const mode = d.mode;
-    const box = d[mode];
-    const text = box.text.trim();
+    const text = d.text.trim();
     if (!text || live.current.gen.has(id) || rowState[id] === "sending" || !connected) return;
-    if (mode === "dm" && !c.dmAllowed) return; // never try a DM Instagram wouldn't deliver
+    if (via === "dm" && (!c.dmAllowed || text.length > DM_MAX)) return; // never try a DM Instagram wouldn't deliver
     const wasWaiting = c.status === "WAITING";
-    const retry = rowState[id] === "failed";
-    clearTimeout(saveTimers.current.get(`${id}:${mode}`));
+    clearTimeout(saveTimers.current.get(id));
+    setSentVia((v) => ({ ...v, [id]: via }));
     setRowState((r) => ({ ...r, [id]: "sending" }));
-    const res = await sendReplyAction({ convoId: id, mode, text, fromAi: box.ai, retry });
+    const res = await sendReplyAction({ convoId: id, via, text, fromAi: d.ai });
     if (!mounted.current) return;
     if (!res.ok) {
       setRowState((r) => ({ ...r, [id]: "failed" }));
       setSendErr((e) => ({ ...e, [id]: res.error }));
       return;
     }
-    markAnswered(id, mode);
+    markAnswered(id);
     if (wasWaiting) moveOn(c);
     notify({
-      title: mode === "dm" ? "DM sent" : "Reply posted",
-      description: mode === "dm" ? `Delivered to ${c.person}'s Instagram messages.` : `Under ${c.person}'s comment on Instagram.`,
+      title: via === "dm" ? "DM sent" : "Reply posted",
+      description: via === "dm" ? `Delivered to ${c.person}'s Instagram messages.` : `Under ${c.person}'s comment on Instagram.`,
       tone: "success",
       timeout: 2200,
     });
@@ -422,11 +421,12 @@ export function CommentsScreen(props: CommentsScreenProps) {
     const list = ready;
     if (!list.length) return setBulk(null);
     const items = list.map((c) => {
-      const box = draftFor(c, drafts).public;
-      clearTimeout(saveTimers.current.get(`${c.id}:public`));
+      const box = draftFor(c, drafts);
+      clearTimeout(saveTimers.current.get(c.id));
       return { convoId: c.id, text: box.text, fromAi: box.ai };
     });
     setBulk({ postId, phase: "sending", done: 0, total: list.length });
+    setSentVia((v) => ({ ...v, ...Object.fromEntries(list.map((c) => [c.id, "public" as const])) }));
     setRowState((r) => ({ ...r, ...Object.fromEntries(list.map((c) => [c.id, "sending" as const])) }));
     const tick = setInterval(() => setBulk((b) => (b?.phase === "sending" ? { ...b, done: Math.min(b.done + 1, b.total - 1) } : b)), 420);
     const res = await postAllAction(postId, items);
@@ -444,7 +444,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
       const r = res.data.find((x) => x.convoId === item.id);
       if (r?.ok) {
         ok += 1;
-        markAnswered(item.id, "public");
+        markAnswered(item.id);
       } else if (r) {
         bad += 1;
         setRowState((s) => ({ ...s, [item.id]: "failed" }));
@@ -485,14 +485,13 @@ export function CommentsScreen(props: CommentsScreenProps) {
     const c = convoById(id);
     if (!c) return;
     const d = draftFor(c, live.current.drafts);
-    const box = d[d.mode];
     // Never overwrite words the creator typed without asking.
-    if (!force && box.text.trim() && (!box.ai || box.edited)) {
+    if (!force && d.text.trim() && (!d.ai || d.edited)) {
       setConfirmFor(id);
       focusReq.current = { id, target: "keep" };
       return;
     }
-    void writeDraft(id, d.mode);
+    void writeDraft(id);
   }
 
   async function checkNew() {
@@ -514,32 +513,16 @@ export function CommentsScreen(props: CommentsScreenProps) {
     onText(id, text) {
       const c = convoById(id);
       if (!c) return;
-      const d = draftFor(c, live.current.drafts);
-      const cur = d[d.mode];
-      streams.current.set(`${id}:${d.mode}`, (streams.current.get(`${id}:${d.mode}`) ?? 0) + 1);
+      const cur = draftFor(c, live.current.drafts);
+      streams.current.set(id, (streams.current.get(id) ?? 0) + 1);
       // Cleared the AI draft? What comes next is the creator's own words.
       const box: Box = !text.trim() ? { text, ai: false, edited: false } : { text, ai: cur.ai, edited: cur.ai ? true : cur.edited };
-      updateDraft(c, (x) => ({ ...x, [d.mode]: box }));
-      saveLater(id, d.mode, box);
+      updateDraft(c, (x) => ({ ...x, ...box }));
+      saveLater(id, box);
     },
-    onSubmit: (id) => void postRow(id),
+    onSubmit: (id, via) => void postRow(id, via),
     onNewDraft: (id) => newDraft(id),
     onUpgradeAi: () => upgrade.open("AI drafts"),
-    onSwitchMode(id, mode) {
-      const c = convoById(id);
-      if (!c) return;
-      const d = draftFor(c, live.current.drafts);
-      updateDraft(c, (x) => ({ ...x, mode }));
-      setConfirmFor(null);
-      setActive(id);
-      focusReq.current = { id, target: "box" };
-      // The first switch to DM gets its own AI draft; your reply draft is kept.
-      const key = `${id}:${d.key}:dm`;
-      if (mode === "dm" && aiOn && !d.dm.text.trim() && !tried.current.has(key) && aiLeft > 0) {
-        tried.current.add(key);
-        void writeDraft(id, "dm");
-      }
-    },
     onSkip: (id) => void skip(id),
     onClose: (id) => setOpen((s) => toggle(s, id, false)),
     onKeep(id) {
@@ -575,7 +558,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
         const id = inBox ?? onRow;
         if (id) {
           e.preventDefault();
-          void postRow(id);
+          void postRow(id, "public");
         }
         return;
       }
@@ -722,12 +705,12 @@ export function CommentsScreen(props: CommentsScreenProps) {
     const d = draftFor(c, drafts);
     const box: ReplyBoxState | null = hasBox(c)
       ? {
-          mode: d.mode,
-          text: d[d.mode].text,
-          ai: d[d.mode].ai,
+          text: d.text,
+          ai: d.ai,
           writing: gen.has(c.id),
           sending: rowState[c.id] === "sending",
-          failed: rowState[c.id] === "failed" ? (sendErr[c.id] ?? `Instagram didn't accept this ${d.mode === "dm" ? "DM" : "reply"}.`) : null,
+          via: sentVia[c.id] ?? "public",
+          failed: rowState[c.id] === "failed" ? (sendErr[c.id] ?? `Instagram didn't accept this ${sentVia[c.id] === "dm" ? "DM" : "reply"}.`) : null,
           aiError: aiErr[c.id] ?? null,
           confirm: confirmFor === c.id,
         }

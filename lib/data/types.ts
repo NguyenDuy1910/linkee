@@ -146,7 +146,7 @@ export interface Convo {
   userId: string;
   postId: string;
   person: string;
-  /** False when Instagram doesn't allow a DM to this person: no "Reply by DM". */
+  /** False when Instagram doesn't allow a DM to this person: no DM button. */
   dmAllowed: boolean;
   category: Category;
   /** True when the creator corrected the category ("by you"). */
@@ -154,7 +154,8 @@ export interface Convo {
   status: ConvoStatus;
   unread: boolean;
   events: ConvoEvent[];
-  drafts: { public: ReplyDraft | null; dm: ReplyDraft | null };
+  /** The reply box's words, sent with Post or DM. */
+  draft: ReplyDraft | null;
 }
 
 // ───────────────────────────── Automations ─────────────────────────────
