@@ -6,13 +6,12 @@ import { aiUser, countToday, generateReply, QuotaError } from "@/lib/ai/replies"
 import { fail, instagramAccount, isPro, iso, ok } from "@/lib/data/access";
 import { applyAutomation, matchAutomation } from "@/lib/data/automations";
 import { classify, DM_MAX, dmRoute, REPLY_MAX, type ReplyMode } from "@/lib/data/comment-rules";
+import { getEntitlements, isAiAvailable } from "@/lib/data/settings";
 import type { Category, Convo, ConvoEvent, Result, SentBy } from "@/lib/data/types";
 import { db } from "@/lib/db";
-import { isAiConfigured } from "@/lib/env";
 import { Prisma, type ReplySource, type SocialAccount } from "@/lib/generated/prisma/client";
 import { fetchRecentPosts, isOwnComment, sendDm as deliverDm, sendReply, type MediaComments, type SendResult } from "@/lib/instagram-comments";
 import { enqueueJob, PermanentJobError, type JobHandler } from "@/lib/jobs";
-import { entitlements } from "@/lib/plans";
 import { getMedia, type InstagramApiComment, type InstagramMedia } from "@/lib/social/instagram";
 import type { InstagramMessageEvent } from "@/lib/social/instagram-webhook";
 import { describeMetaError, MetaApiError } from "@/lib/social/meta";
@@ -112,9 +111,9 @@ export async function listConvos(userId: string, postId?: string): Promise<Convo
   return rows.map((c) => toConvo(c, pro, now));
 }
 
-/** Whether this server can write AI drafts at all (OPENAI_API_KEY set). */
-export function aiDraftsAvailable(): boolean {
-  return isAiConfigured();
+/** Whether AI drafts can be written at all (OPENAI_API_KEY set and AI on in Admin › Settings). */
+export async function aiDraftsAvailable(): Promise<boolean> {
+  return isAiAvailable();
 }
 
 /** People waiting for an answer, across every post (nav badge). */
@@ -154,6 +153,7 @@ function aiDraftError(err: unknown): string {
     if (err.kind === "plan") return "AI drafts are part of Pro.";
     if (err.kind === "daily_limit") return "You've used today's AI drafts. Write your own reply.";
     if (err.kind === "not_configured") return "AI drafts aren't set up on this server yet. Write your own reply.";
+    if (err.kind === "paused") return "AI drafts are paused right now. Write your own reply.";
     return err.message;
   }
   if (!(err instanceof AiError)) console.error("[comments] AI draft failed:", err instanceof Error ? err.message : err);
@@ -483,10 +483,12 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
   }
   if (!stored.newest || account.status !== "ACTIVE") return true;
 
+  // A locked account keeps its comments, but nothing answers or classifies them.
+  const user = await db.user.findUnique({ where: { id: account.userId }, select: { plan: true, lockedAt: true } });
+  if (!user || user.lockedAt) return true;
   const automation = await matchAutomation(account.userId, { postId: stored.postId, text, at });
   if (automation) await applyAutomation(stored.commentId, automation.id);
-  const user = await db.user.findUnique({ where: { id: account.userId }, select: { plan: true } });
-  if (user && entitlements(user.plan).ai && isAiConfigured()) {
+  if ((await getEntitlements(user.plan)).ai && (await isAiAvailable())) {
     await enqueueJob(
       "instagram.classify",
       { commentId: stored.commentId, autoReply: !automation && account.autoReplyEnabled },

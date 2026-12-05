@@ -37,8 +37,8 @@ export async function GET(request: NextRequest) {
   // Reconnecting Instagram accounts doesn't add any; the callback enforces the exact limit.
   const connections = await listConnections(user.id);
   const mayBeReconnect = connections.some((c) => c.provider === "INSTAGRAM");
-  if (!mayBeReconnect && connections.length >= connectionLimit(user)) {
-    await flashError("Connection limit reached", connectionLimitMessage(user.plan));
+  if (!mayBeReconnect && connections.length >= (await connectionLimit(user))) {
+    await flashError("Connection limit reached", await connectionLimitMessage(user.plan));
     redirect(next);
   }
   redirect(instagramAuthorizeUrl(signState({ userId: user.id, provider: "instagram", next })));

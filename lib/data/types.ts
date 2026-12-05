@@ -25,6 +25,8 @@ export interface User {
   onboarded: boolean;
   /** True once, right after onboarding: My Page shows "Your page is live…". */
   showWelcome: boolean;
+  /** Can open /admin. */
+  isAdmin: boolean;
   createdAt: string;
 }
 

@@ -5,7 +5,7 @@ import { Button, Modal } from "@heroui/react";
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
 import { copyText } from "@/components/ui/copy-button";
 import { notify } from "@/components/ui/notify";
-import { CONTACT_EMAIL, PRO_FEATURES } from "@/components/ui/pro";
+import { CONTACT_EMAIL } from "@/components/ui/pro";
 
 interface UpgradeApi {
   /** Opens the ONE upgrade dialog. `feature` names what was locked, e.g. "AI drafts", "Post all", "Automations". */
@@ -16,11 +16,18 @@ const UpgradeContext = createContext<UpgradeApi | null>(null);
 
 export function useUpgrade(): UpgradeApi {
   const api = use(UpgradeContext);
-  if (!api) throw new Error("useUpgrade() needs <UpgradeProvider> (components/providers.tsx)");
+  if (!api) throw new Error("useUpgrade() needs <UpgradeProvider> (app/dashboard/layout.tsx)");
   return api;
 }
 
-export function UpgradeProvider({ children }: { children: ReactNode }) {
+export interface UpgradeConfig {
+  /** Where "Contact us to upgrade" goes (Admin › Settings); null copies CONTACT_EMAIL. */
+  upgradeUrl: string | null;
+  /** The dialog's list (`proFeatures(<live Pro entitlements>)`). */
+  proFeatures: string[];
+}
+
+export function UpgradeProvider({ upgradeUrl, proFeatures, children }: UpgradeConfig & { children: ReactNode }) {
   const [feature, setFeature] = useState<string | null>(null);
   const [isOpen, setOpen] = useState(false);
   const api = useMemo<UpgradeApi>(
@@ -53,7 +60,7 @@ export function UpgradeProvider({ children }: { children: ReactNode }) {
             </Modal.Header>
             <Modal.Body>
               <ul className="lk-checklist">
-                {PRO_FEATURES.map((t) => (
+                {proFeatures.map((t) => (
                   <li key={t}>
                     <Check aria-hidden />
                     <span>{t}</span>
@@ -71,8 +78,14 @@ export function UpgradeProvider({ children }: { children: ReactNode }) {
               <Button
                 variant="primary"
                 onPress={async () => {
-                  await copyText(CONTACT_EMAIL);
-                  notify({ title: "Email address copied", description: CONTACT_EMAIL, tone: "success", timeout: 2600 });
+                  if (upgradeUrl) {
+                    // https opens in a new tab; mailto: / tel: hand off to an app from this one.
+                    if (/^https?:/i.test(upgradeUrl)) window.open(upgradeUrl, "_blank", "noopener,noreferrer");
+                    else window.location.href = upgradeUrl;
+                  } else {
+                    await copyText(CONTACT_EMAIL);
+                    notify({ title: "Email address copied", description: CONTACT_EMAIL, tone: "success", timeout: 2600 });
+                  }
                   setOpen(false);
                 }}
               >

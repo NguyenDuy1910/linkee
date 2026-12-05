@@ -29,8 +29,6 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: optional,
   /** Facebook Login for Business configuration of Instagram API with Unified Login (uses META_APP_ID/SECRET). */
   INSTAGRAM_CONFIG_ID: optional,
-  /** Where "Upgrade" CTAs point (mailto: or a billing page). Hidden when unset. */
-  UPGRADE_URL: optional,
   META_APP_ID: optional,
   META_APP_SECRET: optional,
   META_GRAPH_VERSION: z.string().default("v26.0"),

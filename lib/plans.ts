@@ -13,6 +13,7 @@ export type Entitlements = {
   maxSocialAccounts: number;
 };
 
+/** Code defaults; the limits that apply at runtime come from `getPlans()` (lib/data/settings.ts). */
 export const PLANS: Record<Plan, Entitlements> = {
   FREE: {
     label: "Free",
@@ -33,10 +34,6 @@ export const PLANS: Record<Plan, Entitlements> = {
     maxSocialAccounts: 10,
   },
 };
-
-export function entitlements(plan: Plan): Entitlements {
-  return PLANS[plan];
-}
 
 /** Shown wherever a FREE user hits a PRO feature. No payment gateway exists yet. */
 export const UPGRADE_MESSAGE =

@@ -1,12 +1,14 @@
 import { PersonPlus } from "@gravity-ui/icons";
+import { buttonVariants } from "@heroui/react";
 import type { Metadata } from "next";
 import NextLink from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell, ProviderButtons } from "@/components/auth/auth-shell";
 import { SignupForm } from "@/components/auth/signup-form";
 import { DEMOS } from "@/components/marketing/demos";
-import { getReferrerName, signInProviders } from "@/lib/data/accounts";
+import { getReferrerName, signInProviders, SIGNUPS_CLOSED } from "@/lib/data/accounts";
 import { getCurrentUser } from "@/lib/data/session";
+import { getAppSettings } from "@/lib/data/settings";
 
 export const metadata: Metadata = {
   title: { absolute: "Sign up — Linkee" },
@@ -17,6 +19,19 @@ export const metadata: Metadata = {
 export default async function SignupPage({ searchParams }: PageProps<"/signup">) {
   if (await getCurrentUser()) redirect("/dashboard/my-page");
   const q = await searchParams;
+  if (!(await getAppSettings()).signupsOpen) {
+    return (
+      <AuthShell foot={null}>
+        <div>
+          <h1 className="lk-h1">Sign-ups are paused</h1>
+          <p className="lk-sub">{SIGNUPS_CLOSED}</p>
+        </div>
+        <NextLink href="/login" className={buttonVariants({ variant: "primary", size: "lg", fullWidth: true })}>
+          Log in
+        </NextLink>
+      </AuthShell>
+    );
+  }
   const ref = typeof q.ref === "string" && q.ref.trim() ? q.ref.trim().toLowerCase() : null;
   const u = typeof q.u === "string" ? q.u.trim().toLowerCase() : "";
   // Landing examples credit their creator too ("Get yours like …").

@@ -62,7 +62,7 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
 ## Files / modules
 
 ```
-app/                      routes (landing, login/signup, dashboard/*, [slug], go/, media/, api/)
+app/                      routes (landing, login/signup, dashboard/*, admin/*, [slug], go/, media/, api/)
 app/dashboard/*/actions.ts server actions per section
 components/{layout,bio,social,comments,publishing}/
 lib/db.ts env.ts auth.ts session.ts password.ts crypto.ts plans.ts jobs.ts worker.ts media.ts
@@ -70,6 +70,8 @@ lib/bio.ts                themes, slug rules
 lib/social/{meta,instagram,facebook,tokens}.ts
 lib/ai/{openai,replies,classify,auto-reply}.ts
 prisma/schema.prisma + migrations/
+lib/data/settings.ts      runtime settings (Admin › Settings: plan limits, upgrade link, AI switch/model, sign-ups)
+lib/data/admin.ts         admin queries/mutations (callers guard with requireAdmin)
 scripts/set-plan.ts       operator utility
 tests/                    vitest unit + fixture tests
 Dockerfile, docker-entrypoint.sh, .github/workflows/release.yml, docker-compose.yml (dev DB), .env.example, README.md

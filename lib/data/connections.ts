@@ -6,7 +6,7 @@ import { encryptSecret } from "@/lib/crypto";
 import { db } from "@/lib/db";
 import type { SocialAccount } from "@/lib/generated/prisma/client";
 import { enqueueJob } from "@/lib/jobs";
-import { PLANS } from "@/lib/plans";
+import { getPlans } from "@/lib/data/settings";
 import type { FacebookPage } from "@/lib/social/facebook";
 import { subscribeToCommentWebhooks } from "@/lib/social/instagram";
 
@@ -36,15 +36,16 @@ export async function listConnections(userId: string): Promise<Connection[]> {
   return accounts.map(toConnection);
 }
 
-/** How many connections the user's plan allows (Free 3, Pro 10). */
-export function connectionLimit(user: Pick<User, "plan">): number {
-  return PLANS[user.plan].maxSocialAccounts;
+/** How many connections the user's plan allows (Admin › Settings). */
+export async function connectionLimit(user: Pick<User, "plan">): Promise<number> {
+  return (await getPlans())[user.plan].maxSocialAccounts;
 }
 
 /** Same words as the "Connection limit reached" dialog. */
-export function connectionLimitMessage(plan: Plan): string {
-  const limit = PLANS[plan].maxSocialAccounts;
-  return `Your ${PLANS[plan].label} plan includes up to ${limit} connections. Disconnect one${plan === "PRO" ? "" : ", or upgrade to Pro for up to 10"}.`;
+export async function connectionLimitMessage(plan: Plan): Promise<string> {
+  const plans = await getPlans();
+  const limit = plans[plan].maxSocialAccounts;
+  return `Your ${plans[plan].label} plan includes up to ${limit} connections. Disconnect one${plan === "PRO" ? "" : `, or upgrade to Pro for up to ${plans.PRO.maxSocialAccounts}`}.`;
 }
 
 async function userPlan(userId: string): Promise<Plan> {
@@ -129,9 +130,9 @@ export async function saveInstagramConnections(
   });
   const fresh = connectable.filter((a) => !mine.has(a.igUserId));
   const plan = await userPlan(userId);
-  const room = Math.max(0, PLANS[plan].maxSocialAccounts - (await db.socialAccount.count({ where: { userId } })));
+  const room = Math.max(0, (await connectionLimit({ plan })) - (await db.socialAccount.count({ where: { userId } })));
   const adding = fresh.slice(0, room);
-  if (!reconnecting.length && !adding.length) return fail(connectionLimitMessage(plan));
+  if (!reconnecting.length && !adding.length) return fail(await connectionLimitMessage(plan));
 
   const saved = await db.$transaction([
     ...reconnecting.map(({ id, ig }) => db.socialAccount.update({ where: { id }, data: instagramAccountFields(ig), select: { id: true } })),
@@ -170,7 +171,7 @@ export async function saveFacebookPages(
 
   const fresh = connectable.filter((p) => !alreadyMine.has(p.id));
   const plan = await userPlan(userId);
-  if ((await db.socialAccount.count({ where: { userId } })) + fresh.length > PLANS[plan].maxSocialAccounts) return fail(connectionLimitMessage(plan));
+  if ((await db.socialAccount.count({ where: { userId } })) + fresh.length > (await connectionLimit({ plan }))) return fail(await connectionLimitMessage(plan));
 
   const statusMessage = scopes.includes("publish_video") ? null : "Video permission wasn't granted. Reconnect and allow video publishing to post videos.";
   const saved = await db.$transaction(

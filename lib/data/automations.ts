@@ -22,7 +22,7 @@ import { env } from "@/lib/env";
 import type { Automation as AutomationRow } from "@/lib/generated/prisma/client";
 import { sendDm, sendReply } from "@/lib/instagram-comments";
 import { enqueueJob, isWorkerHealthy, PermanentJobError, type JobHandler } from "@/lib/jobs";
-import { entitlements } from "@/lib/plans";
+import { getEntitlements } from "@/lib/data/settings";
 
 /**
  * Automations: Comment to DM (keyword → public reply + Private Reply with a tracked link), Auto-reply
@@ -224,12 +224,13 @@ export const handleApplyAutomation: JobHandler = async (payload) => {
     db.automation.findUnique({ where: { id: automationId } }),
     db.instagramComment.findUnique({
       where: { id: commentId },
-      include: { socialAccount: { include: { user: { select: { plan: true } } } } },
+      include: { socialAccount: { include: { user: { select: { plan: true, lockedAt: true } } } } },
     }),
   ]);
   if (!automation || automation.deletedAt || !automation.on || !comment?.conversationId) return;
   const account = comment.socialAccount;
-  if (account.userId !== automation.userId || !entitlements(account.user.plan).ai || account.status !== "ACTIVE") return;
+  if (account.userId !== automation.userId || account.user.lockedAt || account.status !== "ACTIVE") return;
+  if (!(await getEntitlements(account.user.plan)).ai) return;
 
   if (automation.replies.length && comment.status !== "REPLIED") {
     const text = automation.replies[Math.floor(Math.random() * automation.replies.length)];
@@ -263,7 +264,10 @@ export const handleApplyAutomation: JobHandler = async (payload) => {
  * automation is gone or has no link) and counts the click when `count` (not a bot or link preview).
  */
 export async function countAutomationClick(automationId: string, count: boolean): Promise<string | null> {
-  const a = await db.automation.findFirst({ where: { id: automationId, deletedAt: null, linkUrl: { not: null } }, select: { linkUrl: true } });
+  const a = await db.automation.findFirst({
+    where: { id: automationId, deletedAt: null, linkUrl: { not: null }, user: { lockedAt: null } },
+    select: { linkUrl: true },
+  });
   if (!a?.linkUrl) return null;
   if (count) await db.automation.update({ where: { id: automationId }, data: { clicks: { increment: 1 } } });
   return a.linkUrl;
@@ -319,7 +323,7 @@ export async function setAutoReply(userId: string, on: boolean): Promise<Result<
   if (!ig) return fail("Connect Instagram first");
   if (on) {
     if (ig.status !== "ACTIVE") return fail("Reconnect Instagram first");
-    const blockers = autoReplyBlockers(ig, { entitlements: entitlements("PRO") }, await isWorkerHealthy());
+    const blockers = await autoReplyBlockers(ig, { entitlements: await getEntitlements("PRO") }, await isWorkerHealthy());
     if (blockers.length) return fail(blockers[0]);
     // Make sure the Reply style the AI writes in exists.
     await getAiSettings(userId);

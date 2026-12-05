@@ -85,7 +85,7 @@ async function handle(request: NextRequest): Promise<string> {
   const { added, reconnected, overLimit } = saved.data;
   const notes = [
     login.canReadComments ? "New comments will show up in Comments." : "Comment access wasn't granted, so Comments stays empty. Reconnect and allow “Manage comments”.",
-    overLimit ? `${overLimit === 1 ? "1 more account wasn't" : `${overLimit} more accounts weren't`} connected. ${connectionLimitMessage(user.plan)}` : "",
+    overLimit ? `${overLimit === 1 ? "1 more account wasn't" : `${overLimit} more accounts weren't`} connected. ${await connectionLimitMessage(user.plan)}` : "",
   ];
   await setFlash({
     title: added > 1 ? `${added} Instagram accounts connected` : added ? "Instagram connected" : reconnected > 1 ? "Instagram accounts reconnected" : "Instagram reconnected",

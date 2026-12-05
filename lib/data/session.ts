@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { randomToken, sha256 } from "@/lib/crypto";
 import { toUser, USER_SELECT } from "@/lib/data/accounts";
 import { countWaiting } from "@/lib/data/comments";
@@ -16,15 +16,15 @@ import { db } from "@/lib/db";
 export const SESSION_COOKIE = "linkee_session";
 const SESSION_TTL_MS = 30 * 86_400_000;
 
-/** Current user, or null. Cached per request. */
+/** Current user, or null (also for a locked account). Cached per request. */
 export const getCurrentUser = cache(async (): Promise<User | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const session = await db.session.findUnique({
     where: { tokenHash: sha256(token) },
-    select: { expiresAt: true, user: { select: USER_SELECT } },
+    select: { expiresAt: true, user: { select: { ...USER_SELECT, lockedAt: true } } },
   });
-  if (!session || session.expiresAt.getTime() <= Date.now()) return null;
+  if (!session || session.expiresAt.getTime() <= Date.now() || session.user.lockedAt) return null;
   return toUser(session.user);
 });
 
@@ -32,6 +32,13 @@ export const getCurrentUser = cache(async (): Promise<User | null> => {
 export async function requireUser(): Promise<User> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/** /admin pages and admin actions: anyone else gets a 404, so the area doesn't advertise itself. */
+export async function requireAdmin(): Promise<User> {
+  const user = await getCurrentUser();
+  if (!user?.isAdmin) notFound();
   return user;
 }
 
