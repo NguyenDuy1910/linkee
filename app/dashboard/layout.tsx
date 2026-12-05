@@ -1,13 +1,26 @@
-import { AppShell } from "@/components/layout/app-shell";
-import { db } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { redirect } from "next/navigation";
+import { AppShell } from "@/components/shell/app-shell";
+import { ConnectProvider } from "@/components/ui/connect";
+import { countWaiting } from "@/lib/data/comments";
+import { connectionLimit, listConnections } from "@/lib/data/connections";
+import { getPage } from "@/lib/data/pages";
+import { requireUser } from "@/lib/data/session";
 
 export default async function DashboardLayout({ children }: LayoutProps<"/dashboard">) {
   const user = await requireUser();
-  const page = await db.bioPage.findUnique({ where: { userId: user.id }, select: { slug: true } });
+  if (!user.onboarded) redirect("/welcome");
+  const [page, connections] = await Promise.all([getPage(user.id), listConnections(user.id)]);
+  // The Comments badge counts only while an Instagram account is connected.
+  const waiting = connections.some((c) => c.provider === "INSTAGRAM") ? await countWaiting(user.id) : 0;
+
   return (
-    <AppShell user={{ email: user.email, name: user.name, planLabel: user.entitlements.label }} slug={page?.slug ?? null}>
-      {children}
-    </AppShell>
+    <ConnectProvider connectionCount={connections.length} plan={user.plan} limit={connectionLimit(user)}>
+      <AppShell
+        user={{ name: user.name, email: user.email, plan: user.plan, avatarUrl: page?.live.avatarUrl ?? null }}
+        waiting={waiting}
+      >
+        {children}
+      </AppShell>
+    </ConnectProvider>
   );
 }

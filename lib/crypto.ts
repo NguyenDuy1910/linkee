@@ -29,8 +29,21 @@ export function decryptSecret(payload: string): string {
   return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
 }
 
+/**
+ * Optional string fields carried in an OAuth `state`. Sign-in flows have no user yet (`userId: ""`)
+ * and carry `intent`/`ref`; `bind` is the hash of a browser-bound cookie (login CSRF protection).
+ */
+export interface StateExtras {
+  intent?: string;
+  ref?: string;
+  next?: string;
+  bind?: string;
+}
+
+const EXTRA_KEYS = ["intent", "ref", "next", "bind"] as const;
+
 /** Signed, expiring OAuth `state` bound to a user (CSRF protection for provider callbacks). */
-export function signState(data: { userId: string; provider: string }, ttlSeconds = 600): string {
+export function signState(data: { userId: string; provider: string } & StateExtras, ttlSeconds = 600): string {
   const body = Buffer.from(
     JSON.stringify({ ...data, exp: Math.floor(Date.now() / 1000) + ttlSeconds, n: randomBytes(8).toString("hex") }),
   ).toString("base64url");
@@ -38,7 +51,7 @@ export function signState(data: { userId: string; provider: string }, ttlSeconds
   return `${body}.${sig}`;
 }
 
-export function verifyState(state: string | null, provider: string): { userId: string } | null {
+export function verifyState(state: string | null, provider: string): ({ userId: string } & StateExtras) | null {
   if (!state) return null;
   const [body, sig] = state.split(".");
   if (!body || !sig) return null;
@@ -48,10 +61,22 @@ export function verifyState(state: string | null, provider: string): { userId: s
     const data = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     if (data.provider !== provider || typeof data.userId !== "string") return null;
     if (typeof data.exp !== "number" || data.exp < Date.now() / 1000) return null;
-    return { userId: data.userId };
+    const result: { userId: string } & StateExtras = { userId: data.userId };
+    for (const k of EXTRA_KEYS) if (typeof data[k] === "string") result[k] = data[k];
+    return result;
   } catch {
     return null;
   }
+}
+
+/** Random URL-safe secret (session tokens, PKCE verifiers, OAuth binding cookies). */
+export function randomToken(bytes = 32): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+/** PKCE S256 code challenge for a verifier (RFC 7636). */
+export function pkceChallenge(verifier: string): string {
+  return createHash("sha256").update(verifier).digest("base64url");
 }
 
 export function safeEqual(a: string, b: string): boolean {

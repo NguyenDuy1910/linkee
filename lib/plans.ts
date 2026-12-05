@@ -8,7 +8,7 @@ export type Entitlements = {
   publishing: boolean;
   aiSuggestionsPerDay: number;
   autoRepliesPerDay: number;
-  /** Shared per-minute ceiling for all OpenRouter calls of a user */
+  /** Shared per-minute ceiling for all AI calls of a user */
   aiCallsPerMinute: number;
   maxSocialAccounts: number;
 };

@@ -1,0 +1,34 @@
+/* settings — owner: Workspace. Ported from ux_preview/styles/app.css.
+   .lk-settings* / .lk-setrow are also used by Automations and Referrals (same owner). */
+.lk-settings { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 36px; }
+.lk-settings .lk-pagehead { margin-bottom: -12px; }
+.lk-settings__sechead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 32px; }
+.lk-settings__sechead:has(.lk-conn-add) { flex-wrap: wrap; }
+.lk-settings .lk-rowlist { padding: 0 20px; }
+.lk-settings__value { color: var(--muted); }
+.lk-settings__ok { color: var(--success-soft-foreground, var(--success)); }
+.lk-setrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 16px 20px; border-top: 1px solid var(--separator); }
+.lk-setrow:first-child { border-top: 0; }
+.lk-setrow__title { font-size: 14px; font-weight: 500; }
+.lk-setrow__desc { font-size: 13px; color: var(--muted); margin-top: 2px; line-height: 18px; }
+.lk-conn { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 16px 20px; border-top: 1px solid var(--separator); }
+.lk-conn:first-child { border-top: 0; }
+.lk-conn__logo { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: #fff; }
+.lk-conn__logo--ig { background: radial-gradient(circle at 30% 107%, #fdf497 0%, #fd5949 45%, #d6249f 60%, #285aeb 90%); }
+.lk-conn__logo--fb { background: #1877f2; }
+.lk-conn__logo svg { width: 20px; height: 20px; }
+.lk-conn__name { font-weight: 500; font-size: 14px; }
+.lk-conn__sub { font-size: 12px; margin-top: 2px; color: var(--muted); }
+.lk-conn__sub--warn { color: var(--warning); }
+.lk-conn__actions { display: flex; align-items: center; gap: 4px; }
+.lk-conn-add { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+@media (max-width: 560px) {
+  .lk-conn { grid-template-columns: 40px minmax(0, 1fr); padding: 14px 16px; }
+  .lk-conn__actions { grid-column: 2; justify-content: flex-start; margin-left: -10px; }
+  .lk-conn-add { justify-content: flex-start; }
+}
+.lk-rowbtn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 38px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; color: var(--foreground); text-align: left; cursor: pointer; border-radius: 8px; }
+.lk-rowbtn svg { color: var(--muted); flex-shrink: 0; }
+.lk-rowbtn:hover svg { color: var(--foreground); }
+.lk-rowbtn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.lk-sheet__form { display: contents; }

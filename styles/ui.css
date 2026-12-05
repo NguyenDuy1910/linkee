@@ -1,0 +1,185 @@
+/* ui — owner: Shell (BoxField, RowList, dialogs, toasts, buttons). Ported from ux_preview/styles/app.css.
+   Rules here are unlayered on purpose: they sit on top of HeroUI's layered component styles, as in the preview. */
+
+/* ── Utilities ──────────────────────────────────────────────────────────────── */
+.lk-sr, .lk-vh { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.lk-muted { color: var(--muted); }
+.lk-num { font-variant-numeric: tabular-nums; }
+.lk-mono { font-family: var(--font-mono); font-size: 0.92em; }
+.lk-warn-text { color: var(--warning-soft-foreground); }
+.button.lk-danger-text { color: var(--danger); }
+.lk-sublink { color: inherit; text-decoration: underline; text-decoration-color: var(--border-tertiary); text-underline-offset: 3px; }
+.lk-sublink:hover { color: var(--foreground); text-decoration-color: currentColor; }
+.lk-icon { width: 16px; height: 16px; flex-shrink: 0; display: inline-block; vertical-align: middle; }
+.lk-icon--xs { width: 11px; height: 11px; }
+.lk-icon--lg { width: 20px; height: 20px; }
+.lk-icon--xl { width: 24px; height: 24px; }
+
+/* Typography */
+.lk-h1 { font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.022em; margin: 0; }
+.lk-h2 { font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.014em; margin: 0; }
+.lk-h3 { font-size: 15px; line-height: 22px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+.lk-sub { margin: 4px 0 0; color: var(--muted); font-size: 14px; line-height: 20px; }
+.lk-small { font-size: 13px; line-height: 18px; }
+.lk-xs { font-size: 12px; line-height: 16px; }
+.lk-eyebrow { font-size: 12px; font-weight: 500; letter-spacing: 0.02em; color: var(--muted); text-transform: uppercase; }
+@media (max-width: 767px) { .lk-h1 { font-size: 22px; line-height: 28px; } }
+
+/* Primitives */
+.lk-row { display: flex; align-items: center; gap: 8px; }
+.lk-row--wrap { flex-wrap: wrap; }
+.lk-row--between { justify-content: space-between; }
+.lk-stack { display: flex; flex-direction: column; gap: 16px; }
+.lk-stack--sm { gap: 8px; }
+.lk-stack--lg { gap: 24px; }
+.lk-grow { flex: 1 1 auto; min-width: 0; }
+.lk-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-divider { height: 1px; background: var(--separator); border: 0; margin: 0; }
+.lk-hidden { display: none !important; }
+.lk-pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+
+/* Small visual dot status, used inside HeroUI chips */
+.lk-dot { width: 6px; height: 6px; border-radius: 99px; background: currentColor; display: inline-block; flex-shrink: 0; }
+.lk-spin { animation: lk-rotate 0.7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .lk-spin { animation-duration: 2s; } }
+
+/* Initials / photo avatar (product UI; the HeroUI Avatar is used where a menu trigger needs one) */
+.lk-avatar { border-radius: 9999px; display: inline-grid; grid-template: 100% / 100%; place-items: center; font-weight: 600; flex-shrink: 0; overflow: hidden; color: #fff; }
+.lk-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.lk-avatar > .avatar__fallback, .lk-avatar > .avatar__image { grid-area: 1 / 1; width: 100%; height: 100%; border-radius: inherit; display: grid; place-items: center; font-size: inherit; font-weight: 600; }
+.lk-thumb { border-radius: 8px; object-fit: cover; flex-shrink: 0; background: var(--default); }
+
+/* Network marks (Instagram gradient / Facebook blue are brand colors, not Linkee tokens) */
+.lk-net-ig { background: linear-gradient(45deg, #f9ce34, #ee2a7b 50%, #6228d7); }
+.lk-net-fb { background: #0866ff; }
+
+/* HeroUI Card on Linkee surfaces: a hair border + the HeroUI surface shadow */
+.card.lk-card { background: var(--surface); border: 1px solid color-mix(in oklab, var(--border) 70%, transparent); border-radius: 16px; padding: 20px; gap: 16px; }
+.card.lk-card--flush { padding: 0; gap: 0; overflow: hidden; }
+.lk-card__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.lk-card__head--pad { padding: 18px 20px 14px; }
+
+/* Empty states */
+.lk-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding: 56px 24px; max-width: 420px; margin: auto; }
+.lk-empty__icon { width: 48px; height: 48px; border-radius: 14px; background: var(--default); display: grid; place-items: center; color: var(--muted); margin-bottom: 4px; }
+.lk-empty__icon--accent { background: var(--accent-soft); color: var(--accent); }
+.lk-empty h2 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+.lk-empty p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; }
+
+/* ── Fields (shared bits) ───────────────────────────────────────────────────── */
+.lk-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.lk-field .field-error, .lk-field__meta .field-error { color: var(--danger); font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.lk-field__meta { display: flex; justify-content: space-between; gap: 12px; }
+/* Counters stay out of the way until they matter: while typing, or when over the limit. */
+.lk-field__count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; opacity: 0; transition: opacity 150ms; }
+.lk-field:focus-within .lk-field__count, .lk-field__count[data-over="true"] { opacity: 1; }
+.lk-field__count[data-over="true"] { color: var(--danger); font-weight: 500; }
+
+/* ── Field pattern 1: BoxField — the label sits INSIDE the filled box (entry forms) ──
+   Empty + unfocused: the label reads like a placeholder; focused or filled: it floats small, top-left. */
+.lk-boxfield { gap: 4px; }
+.lk-box { position: relative; display: flex; align-items: flex-end; gap: 8px; min-height: 56px; box-sizing: border-box; padding: 24px 14px 7px; border-radius: 14px; background: var(--default); box-shadow: inset 0 0 0 1px transparent; cursor: text; transition: background-color 150ms, box-shadow 150ms; }
+.lk-box:hover { background: var(--default-hover); }
+.lk-box:focus-within { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.lk-box[data-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.lk-box[data-readonly="true"] { cursor: default; }
+.lk-box .lk-box__label { position: absolute; left: 14px; right: 60px; top: 8px; margin: 0; padding: 0; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: top 150ms var(--lk-ease), font-size 150ms var(--lk-ease), line-height 150ms var(--lk-ease); }
+.lk-box[data-invalid="true"] .lk-box__label { color: var(--danger); }
+.lk-box:not(.lk-box--prefix):not(:focus-within):has(.lk-box__input:placeholder-shown) .lk-box__label { top: 17px; font-size: 16px; line-height: 22px; font-weight: 400; }
+.lk-box__main { flex: 1; min-width: 0; display: flex; align-items: baseline; }
+.lk-box__prefix { color: var(--muted); white-space: nowrap; font-size: 16px; line-height: 22px; }
+/* The HeroUI Input/TextArea inside the box drops its own field chrome. */
+.lk-box .lk-box__input,
+.lk-box .lk-box__input:hover,
+.lk-box .lk-box__input:focus,
+.lk-box .lk-box__input[data-focused="true"],
+.lk-box .lk-box__input[data-invalid="true"] { flex: 1; min-width: 0; width: 100%; height: auto; min-height: 0; border: 0; border-radius: 0; outline: 0; background: transparent; padding: 0; margin: 0; font-size: 16px; line-height: 22px; color: var(--foreground); box-shadow: none; }
+.lk-box textarea.lk-box__input { resize: vertical; min-height: 66px; line-height: 1.45; }
+.lk-box--multi { align-items: stretch; }
+.lk-box .lk-box__input::placeholder { color: var(--field-placeholder, var(--muted)); opacity: 0; transition: opacity 150ms; }
+.lk-box--prefix .lk-box__input::placeholder, .lk-box:focus-within .lk-box__input::placeholder { opacity: 1; }
+.lk-box__suffix { align-self: center; display: flex; align-items: center; margin: -16px -6px -8px 0; }
+.lk-box > .lk-field__count { position: absolute; right: 14px; top: 8px; font-size: 11.5px; line-height: 16px; }
+.lk-boxfield .lk-field__meta { padding: 0 14px; font-size: 12px; }
+.lk-boxfield .lk-field__meta:empty { display: none; }
+.lk-field__meta .description { color: var(--muted); font-size: 12px; line-height: 16px; }
+
+/* ── Field pattern 2: RowList — record rows, label left / value right, hairline separators ── */
+.lk-rowlist { display: flex; flex-direction: column; }
+.lk-rowlist__row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 4px 16px; min-height: 50px; padding: 6px 0; border-top: 1px solid var(--separator); transition: box-shadow 150ms; }
+.lk-rowlist__row:first-child { border-top: 0; }
+.lk-rowlist__row:focus-within { box-shadow: inset 0 -1.5px 0 var(--accent); }
+.lk-rowlist__row[data-invalid="true"] { box-shadow: inset 0 -1.5px 0 var(--danger); }
+.lk-rowlist__label { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--foreground); }
+.lk-rowlist__row[data-invalid="true"] .lk-rowlist__label { color: var(--danger); }
+.lk-rowlist__value { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 15px; line-height: 22px; }
+.lk-rowlist .lk-field__meta { font-size: 12px; }
+.lk-rowlist .field-error { color: var(--danger); font-size: 12px; display: flex; gap: 4px; align-items: center; }
+.lk-rowlist__row:focus-within .lk-field__count { opacity: 1; }
+.lk-rowinput-wrap { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.lk-rowinput__prefix { color: var(--muted); white-space: nowrap; font-size: 16px; }
+.lk-rowinput-wrap .lk-rowinput,
+.lk-rowinput-wrap .lk-rowinput:hover,
+.lk-rowinput-wrap .lk-rowinput:focus,
+.lk-rowinput-wrap .lk-rowinput[data-focused="true"],
+.lk-rowinput-wrap .lk-rowinput[data-invalid="true"] { flex: 1; min-width: 0; width: 100%; height: auto; min-height: 0; border: 0; border-radius: 0; outline: 0; background: transparent; padding: 6px 0; margin: 0; font-size: 16px; line-height: 22px; color: var(--foreground); box-shadow: none; }
+.lk-rowinput-wrap textarea.lk-rowinput { resize: none; field-sizing: content; }
+.lk-rowinput-wrap .lk-rowinput::placeholder { color: var(--muted); }
+.lk-rowinput-wrap > .lk-field__count { margin-left: 0; flex-shrink: 0; }
+@media (max-width: 560px) { .lk-rowlist__row { grid-template-columns: 92px minmax(0, 1fr); gap: 4px 12px; } }
+
+/* ── Sheet footer: Cancel · Save, equal width ── */
+.lk-sheetfoot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.lk-sheetfoot--single { grid-template-columns: 1fr; }
+.lk-sheetfoot > .button { width: 100%; }
+
+/* ── Dialogs (HeroUI Modal / AlertDialog) ─────────────────────────────────── */
+.modal__dialog, .alert-dialog__dialog { border-radius: 24px; }
+.modal__header, .alert-dialog__header { display: flex; flex-direction: column; gap: 4px; }
+.modal__heading, .alert-dialog__heading { font-size: 17px; font-weight: 600; letter-spacing: -0.012em; margin: 0; }
+.modal__body, .alert-dialog__body { font-size: 14px; line-height: 1.55; }
+.modal__footer, .alert-dialog__footer { display: flex; justify-content: flex-end; gap: 8px; }
+.lk-modal-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; margin-bottom: 8px; }
+.lk-modal-icon svg { width: 20px; height: 20px; }
+.lk-modal-icon--accent { background: var(--accent-soft); color: var(--accent); }
+.lk-modal-icon--danger { background: var(--danger-soft); color: var(--danger); }
+.lk-modal-icon--success { background: var(--success-soft); color: var(--success-soft-foreground); }
+.lk-modal-icon--warning { background: var(--warning-soft); color: var(--warning-soft-foreground); }
+.lk-modal-desc { margin: 0; color: var(--muted); font-size: 14px; line-height: 20px; }
+.lk-checklist { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.lk-checklist li { display: flex; gap: 10px; align-items: flex-start; }
+.lk-checklist svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--success); margin-top: 2px; }
+
+/* Connect primer: Linkee ⋯ network */
+.lk-oauth { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 8px 0 16px; }
+.lk-oauth__app { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff; }
+.lk-oauth__app--linkee { background: var(--accent); color: var(--accent-foreground); }
+.lk-oauth__line { width: 48px; height: 2px; background: repeating-linear-gradient(90deg, var(--border-tertiary) 0 4px, transparent 4px 8px); }
+
+/* Sheets: a dialog on desktop, a bottom sheet with a grab handle on phones.
+   Usage: <Modal.Backdrop className="lk-sheet-backdrop"> … <Modal.Dialog className="lk-sheet"> */
+.lk-sheet-backdrop { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: rgba(15, 15, 20, 0.38) !important; }
+.modal__dialog.lk-sheet { width: min(440px, calc(100vw - 32px)); max-width: none; max-height: min(88dvh, 820px); display: flex; flex-direction: column; padding: 20px; gap: 14px; }
+.lk-sheet .modal__heading { font-size: 18px; font-weight: 650; }
+.lk-sheet .modal__body { overflow-y: auto; overscroll-behavior: contain; margin: 0 -20px; padding: 2px 20px; display: flex; flex-direction: column; }
+.lk-sheet [data-sheet-body] { display: flex; flex-direction: column; gap: 12px; }
+/* One-field sheets keep their heading for screen readers only */
+.lk-sheet--solo .modal__header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 767px) {
+  .lk-sheet-backdrop { align-items: flex-end !important; justify-content: stretch !important; padding: 0 !important; }
+  .lk-sheet-backdrop .modal__container { width: 100%; align-items: flex-end; padding: 0; }
+  .modal__dialog.lk-sheet { width: 100%; max-width: none; max-height: 92dvh; margin: 0; border-radius: 28px 28px 0 0; padding: 22px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .lk-sheet::before { content: ""; position: absolute; top: 8px; left: 50%; width: 40px; height: 5px; border-radius: 99px; background: var(--border); transform: translateX(-50%); }
+  .lk-sheet .modal__body { margin: 0 -16px; padding: 2px 16px; }
+}
+
+/* ── Logo ──────────────────────────────────────────────────────────────────── */
+.lk-logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; letter-spacing: -0.02em; text-decoration: none; color: var(--foreground); }
+.lk-logo__mark { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-foreground); display: grid; place-items: center; font-size: 14px; font-weight: 700; box-shadow: inset 0 -1px 0 rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08); }
+
+/* ── Toasts (HeroUI Toast): bottom centre, above the phone tab bar ─────────── */
+.toast__title { font-size: 14px; font-weight: 500; }
+.toast__description { font-size: 13px; color: var(--muted); }
+@media (max-width: 767px) {
+  .toast-region.toast-region--bottom { bottom: calc(84px + env(safe-area-inset-bottom)); }
+}

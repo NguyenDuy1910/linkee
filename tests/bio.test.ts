@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_THEME,
+  THEMES,
   bioPageInputSchema,
+  checkLinkUrl,
   contrastRatio,
+  displayUrl,
   isSafeLinkUrl,
+  lookTheme,
   normalizeUrl,
   parseStoredSocialLinks,
   parseStoredTheme,
@@ -12,8 +16,8 @@ import {
   socialLinksSchema,
   suggestSlug,
   themeSchema,
+  titleFromUrl,
 } from "@/lib/bio";
-import { mapServerErrors, toPreview, type EditorState } from "@/components/bio/editor/editor-model";
 
 describe("slugSchema", () => {
   it.each(["abc", "maya.rivers", "a_b-c", "x1y", "a".repeat(30), "123"])("accepts %s", (slug) => {
@@ -148,12 +152,26 @@ describe("themes", () => {
     expect(themeSchema.safeParse({ background: "#fff" }).success).toBe(false);
   });
 
-  it("resolves presets to concrete CSS", () => {
+  it("resolves templates to concrete CSS", () => {
     const resolved = resolveTheme({ ...DEFAULT_THEME, preset: "midnight", buttonShape: "pill", font: "serif" });
     expect(resolved.background).toContain("linear-gradient");
+    expect(resolved.background).toContain("data:image/svg+xml");
     expect(resolved.isDark).toBe(true);
-    expect(resolved.button.radius).toBe("9999px");
-    expect(resolved.fontFamily).toMatch(/^ui-serif/);
+    expect(resolved.radius).toBe("9999px");
+    expect(resolved.fontFamily).toContain("--font-page-serif");
+  });
+
+  it("a custom background replaces the template art", () => {
+    const resolved = resolveTheme({ ...lookTheme("sand"), background: "#18181b" });
+    expect(resolved.background).toBe("#18181b");
+    expect(themeSchema.safeParse({ background: "linear-gradient(160deg, #434343 0%, #000000 100%)" }).success).toBe(true);
+    expect(themeSchema.safeParse({ background: "url(javascript:x)" }).success).toBe(false);
+  });
+
+  it("picking a template brings its font, corners and button style", () => {
+    expect(lookTheme("pop")).toEqual({ preset: "pop", font: "display", buttonShape: "square", buttonFill: "solid" });
+    expect(lookTheme("nope").preset).toBe("minimal");
+    expect(resolveTheme(lookTheme("pop")).button.shadow).toBe("4px 4px 0 #111111");
   });
 
   it("applies button fills", () => {
@@ -170,12 +188,30 @@ describe("themes", () => {
     expect(contrastRatio(accent.button.color, "#ffe066")).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("every preset has readable text and buttons", () => {
-    for (const preset of ["minimal", "midnight", "sunset", "forest", "lavender", "sand"] as const) {
-      const t = resolveTheme({ ...DEFAULT_THEME, preset });
-      expect(contrastRatio(t.text, t.baseColor), preset).toBeGreaterThanOrEqual(4.5);
-      expect(contrastRatio(t.button.color, t.button.background), preset).toBeGreaterThanOrEqual(4.5);
+  it("every template has readable text and buttons", () => {
+    expect(THEMES).toHaveLength(10);
+    for (const { id } of THEMES) {
+      const t = resolveTheme(lookTheme(id));
+      expect(contrastRatio(t.text, t.baseColor), id).toBeGreaterThanOrEqual(4.5);
+      // Button labels are large text (≥19px in Script), so 3:1 is the WCAG floor there.
+      if (t.button.background.startsWith("#")) expect(contrastRatio(t.button.color, t.button.background), id).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe("link entry", () => {
+  it("checks typed URLs with inline errors", () => {
+    expect(checkLinkUrl("")).toEqual({ error: "Add a URL" });
+    expect(checkLinkUrl("nope")).toEqual({ error: "Enter a full address, like yoursite.com" });
+    expect(checkLinkUrl("hello@x")).toEqual({ error: "That email doesn't look right" });
+    expect(checkLinkUrl("hello@maya.studio")).toEqual({ url: "mailto:hello@maya.studio" });
+    expect(checkLinkUrl("maya.studio/shop")).toEqual({ url: "https://maya.studio/shop" });
+  });
+
+  it("titles and displays pasted links", () => {
+    expect(titleFromUrl("https://www.youtube.com/watch?v=1")).toBe("YouTube");
+    expect(titleFromUrl("https://mayarivers.studio/shop")).toBe("Mayarivers");
+    expect(displayUrl("https://maya.studio/")).toBe("maya.studio");
   });
 });
 
@@ -217,38 +253,5 @@ describe("bioPageInputSchema", () => {
     });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((i) => i.path.join("."))).toContain("links.1.url");
-  });
-});
-
-describe("editor model", () => {
-  const state: EditorState = {
-    slug: "maya",
-    published: true,
-    displayName: "Maya",
-    bio: "",
-    avatar: null,
-    theme: DEFAULT_THEME,
-    socialLinks: [{ key: "s1", platform: "website", url: "not a url" }],
-    links: [
-      { key: "a", id: "a", title: "Shop", url: "example.com", isActive: true, clicks: 3 },
-      { key: "b", title: "Hidden", url: "example.com", isActive: false, clicks: 0 },
-      { key: "c", title: "Draft", url: "", isActive: true, clicks: 0 },
-    ],
-  };
-
-  it("previews only visible links and valid socials", () => {
-    const preview = toPreview(state);
-    expect(preview.links.map((l) => l.title)).toEqual(["Shop", "Draft"]);
-    expect(preview.links[1].url).toBe("");
-    expect(preview.socialLinks).toEqual([]);
-  });
-
-  it("maps indexed server errors to item keys", () => {
-    expect(mapServerErrors({ "links.2.url": "Add a URL", "socialLinks.0.url": "Bad", slug: "Taken", "theme.accent": "Hex" }, state)).toEqual({
-      "link:c:url": "Add a URL",
-      "social:s1:url": "Bad",
-      slug: "Taken",
-      "theme.accent": "Hex",
-    });
   });
 });

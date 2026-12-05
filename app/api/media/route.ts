@@ -1,30 +1,43 @@
 import { NextResponse } from "next/server";
-import { MediaError, saveUpload, toMediaDTO } from "@/lib/media";
-import { getCurrentUser } from "@/lib/session";
+import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/data/session";
+import type { MediaItem, Result } from "@/lib/data/types";
+import { MediaError, saveUpload, toMediaItem } from "@/lib/media";
 
 /**
- * Upload one file as the raw request body (streamed to disk, never fully buffered).
- *   POST /api/media?name=<original file name>
- *   Content-Type: image/jpeg | image/png | image/webp | video/mp4 | video/quicktime
- * Responds with MediaDTO.
+ * Upload one file (New post, My Page photo, onboarding photo).
+ *   POST /api/media — multipart/form-data, field `file`
+ *   Images: JPEG/PNG/WebP ≤ 8 MB (normalized to JPEG); videos: MP4/MOV ≤ 100 MB; per-plan quota.
+ * Responds with `Result<MediaItem>`; `url` is the same-origin path `/media/<key>`.
  */
+const json = (body: Result<MediaItem>, status: number) => NextResponse.json(body, { status });
+
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-  if (!request.body) return NextResponse.json({ error: "No file received" }, { status: 400 });
+  if (!user) return json({ ok: false, error: "Sign in to upload files." }, 401);
+  const account = await db.user.findUnique({ where: { id: user.id }, select: { plan: true } });
+  if (!account) return json({ ok: false, error: "Sign in to upload files." }, 401);
+
+  let file: FormDataEntryValue | null;
+  try {
+    file = (await request.formData()).get("file");
+  } catch {
+    return json({ ok: false, error: "No file received." }, 400);
+  }
+  if (!(file instanceof Blob) || file.size === 0) return json({ ok: false, error: "No file received." }, 400);
 
   try {
     const asset = await saveUpload({
       userId: user.id,
-      plan: user.plan,
-      contentType: request.headers.get("content-type") ?? "",
-      body: request.body,
-      originalName: new URL(request.url).searchParams.get("name") ?? undefined,
+      plan: account.plan,
+      contentType: file.type,
+      body: file.stream(),
+      originalName: file instanceof File ? file.name : undefined,
     });
-    return NextResponse.json(toMediaDTO(asset), { status: 201 });
+    return json({ ok: true, data: toMediaItem(asset) }, 201);
   } catch (err) {
-    if (err instanceof MediaError) return NextResponse.json({ error: err.message }, { status: err.status });
+    if (err instanceof MediaError) return json({ ok: false, error: err.message }, err.status);
     console.error("[media] upload failed", err);
-    return NextResponse.json({ error: "Upload failed. Please try again." }, { status: 500 });
+    return json({ ok: false, error: "Upload failed. Please try again." }, 500);
   }
 }

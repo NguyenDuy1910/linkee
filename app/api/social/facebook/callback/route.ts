@@ -1,50 +1,41 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { encryptSecret, signNotice, verifyState } from "@/lib/crypto";
-import { db } from "@/lib/db";
-import { env, isFacebookConfigured } from "@/lib/env";
-import { getCurrentUser } from "@/lib/session";
-import {
-  exchangeFacebookCode,
-  getGrantedPermissions,
-  listPages,
-  REQUIRED_FACEBOOK_SCOPES,
-  type FacebookPage,
-} from "@/lib/social/facebook";
+import { redirect } from "next/navigation";
+import type { NextRequest } from "next/server";
+import { EXPIRED_LINK, flashError, safeNext } from "@/app/api/social/flow";
+import { verifyState } from "@/lib/crypto";
+import { saveFacebookPages } from "@/lib/data/connections";
+import { getCurrentUser } from "@/lib/data/session";
+import { setFlash } from "@/lib/flash";
+import { exchangeFacebookCode, getGrantedPermissions, listPages, REQUIRED_FACEBOOK_SCOPES, type FacebookPage } from "@/lib/social/facebook";
 import { describeMetaError } from "@/lib/social/meta";
 
-function settingsRedirect(params: Record<string, string>) {
-  const url = new URL("/dashboard/settings", env().APP_URL);
-  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  url.hash = "accounts";
-  return NextResponse.redirect(url);
-}
-
-function fail(code: string, message: string) {
-  return settingsRedirect({ error: code, message, sig: signNotice(message) });
-}
-
-/** OAuth redirect target for Facebook Login for Pages. Connects every shared Page. Never logs tokens. */
+/** Facebook Login for Pages redirects here. Connects every Page shared in Meta's dialog. Never logs tokens. */
 export async function GET(request: NextRequest) {
+  redirect(await handle(request));
+}
+
+const FAILED = "Couldn't connect Facebook";
+
+async function handle(request: NextRequest): Promise<string> {
   const user = await getCurrentUser();
-  if (!user) return NextResponse.redirect(new URL("/login", env().APP_URL));
-  if (!isFacebookConfigured()) return settingsRedirect({ error: "facebook_not_configured" });
-
+  if (!user) return "/login";
   const params = request.nextUrl.searchParams;
-  const providerError = params.get("error");
-  // Cancelling changes nothing, so report it even if Meta dropped the state parameter.
-  if (providerError === "access_denied" || params.get("error_reason") === "user_denied") {
-    return fail("access_denied", "Facebook connection was cancelled. Nothing was connected.");
-  }
-
   const state = verifyState(params.get("state"), "facebook");
-  if (!state || state.userId !== user.id) {
-    return fail("invalid_state", "This connection link expired or was started from another session. Please try connecting again.");
+  const next = safeNext(state?.next);
+
+  // Cancelling changes nothing, so report it even if Meta dropped the state parameter.
+  if (params.get("error") === "access_denied" || params.get("error_reason") === "user_denied") {
+    await setFlash({ title: "Facebook connection was cancelled. Nothing was connected." });
+    return next;
   }
-  if (providerError) {
-    return fail("facebook_error", params.get("error_description") || `Facebook returned an error: ${providerError}`);
+  if (!state || state.userId !== user.id) {
+    await flashError(FAILED, EXPIRED_LINK);
+    return next;
   }
   const code = params.get("code");
-  if (!code) return fail("facebook_error", "Facebook didn't return an authorization code. Please try again.");
+  if (params.get("error") || !code) {
+    await flashError(FAILED, params.get("error_description") || "Facebook didn't finish the authorization. Please try again.");
+    return next;
+  }
 
   let scopes: string[];
   let pages: FacebookPage[];
@@ -52,69 +43,35 @@ export async function GET(request: NextRequest) {
     const userToken = await exchangeFacebookCode(code);
     scopes = await getGrantedPermissions(userToken);
     const missing = REQUIRED_FACEBOOK_SCOPES.filter((s) => !scopes.includes(s));
-    if (missing.length > 0) {
-      return fail(
-        "missing_permissions",
-        `Linkee needs these Facebook permissions to post to your Pages: ${missing.join(", ")}. Connect again and keep them enabled.`,
-      );
+    if (missing.length) {
+      await flashError(FAILED, `Linkee needs these Facebook permissions to post to your Pages: ${missing.join(", ")}. Connect again and keep them enabled.`);
+      return next;
     }
     pages = await listPages(userToken);
   } catch (err) {
     console.warn(`[facebook] OAuth exchange failed for user ${user.id}: ${err instanceof Error ? err.message : err}`);
-    return fail("facebook_error", `Couldn't connect Facebook: ${describeMetaError(err)}`);
+    await flashError(FAILED, describeMetaError(err));
+    return next;
+  }
+  if (!pages.length) {
+    await flashError(FAILED, "No Facebook Pages were shared with Linkee. Connect again and select at least one Page you can create posts on.");
+    return next;
   }
 
-  if (pages.length === 0) {
-    return fail(
-      "no_pages",
-      "No Facebook Pages were shared with Linkee. Connect again and select at least one Page you can create posts on.",
-    );
+  const r = await saveFacebookPages(user.id, pages, scopes);
+  if (!r.ok) {
+    await flashError(FAILED, r.error);
+    return next;
   }
-
-  const existing = await db.socialAccount.findMany({
-    where: { provider: "FACEBOOK", providerAccountId: { in: pages.map((p) => p.id) } },
-    select: { providerAccountId: true, userId: true },
-  });
-  const ownedElsewhere = new Set(existing.filter((e) => e.userId !== user.id).map((e) => e.providerAccountId));
-  const alreadyMine = new Set(existing.filter((e) => e.userId === user.id).map((e) => e.providerAccountId));
-  const connectable = pages.filter((p) => !ownedElsewhere.has(p.id));
-  if (connectable.length === 0) {
-    return fail("already_connected", "These Facebook Pages are already connected to another Linkee account.");
-  }
-
-  const newCount = connectable.filter((p) => !alreadyMine.has(p.id)).length;
-  const currentCount = await db.socialAccount.count({ where: { userId: user.id } });
-  const max = user.entitlements.maxSocialAccounts;
-  if (currentCount + newCount > max) {
-    return fail(
-      "account_limit",
-      `Your ${user.entitlements.label} plan allows ${max} connected accounts and you have ${currentCount}. Disconnect an account or share fewer Pages.`,
-    );
-  }
-
-  await db.$transaction(
-    connectable.map((page) => {
-      const fields = {
-        displayName: page.name,
-        avatarUrl: page.pictureUrl,
-        accountType: "PAGE",
-        scopes,
-        accessTokenEnc: encryptSecret(page.accessToken),
-        // Page tokens obtained from a long-lived user token don't expire.
-        tokenExpiresAt: null,
-        tokenRefreshedAt: new Date(),
-        status: "ACTIVE" as const,
-        statusMessage: scopes.includes("publish_video")
-          ? null
-          : "Video permission wasn't granted. Reconnect and allow video publishing to post videos.",
-      };
-      return db.socialAccount.upsert({
-        where: { provider_providerAccountId: { provider: "FACEBOOK", providerAccountId: page.id } },
-        create: { userId: user.id, provider: "FACEBOOK", providerAccountId: page.id, ...fields },
-        update: fields,
-      });
-    }),
+  const { added, reconnected } = r.data;
+  await setFlash(
+    added === 0
+      ? { title: "Facebook reconnected", description: `You can now choose ${reconnected > 1 ? "these Pages" : "this Page"} in New post.`, tone: "success" }
+      : {
+          title: added > 1 ? `${added} Facebook Pages connected` : "Facebook Page connected",
+          description: `You can now choose ${added + reconnected > 1 ? "these Pages" : "this Page"} in New post.`,
+          tone: "success",
+        },
   );
-
-  return settingsRedirect({ connected: "facebook" });
+  return next;
 }

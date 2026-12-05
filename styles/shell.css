@@ -1,0 +1,74 @@
+/* shell — top nav, tab bar, avatar menu. Ported from ux_preview/styles/app.css. */
+
+.lk-skip { position: fixed; left: 12px; top: -48px; z-index: 100; transition: top 150ms; }
+.lk-skip:focus { top: 12px; }
+
+/* ── App shell ─────────────────────────────────────────────────────────────── */
+.lk-shell { min-height: 100dvh; animation: lk-view-in 220ms var(--lk-ease) backwards; }
+@keyframes lk-view-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lk-shell { animation: none; } }
+/* Opaque bar: a backdrop blur over scrolling content repaints every frame and makes scrolling stutter. */
+.lk-topbar {
+  position: sticky; top: 0; z-index: 40; height: var(--lk-topbar-h);
+  background: var(--background);
+  border-bottom: 1px solid var(--separator);
+}
+.lk-topbar__inner { max-width: var(--lk-content-max); margin: 0 auto; height: 100%; box-sizing: border-box; padding: 0 var(--lk-gutter); display: flex; align-items: center; gap: 24px; }
+.lk-nav { display: flex; gap: 2px; }
+.lk-nav__item {
+  position: relative; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 999px;
+  color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; transition: color 150ms, background-color 150ms;
+}
+.lk-nav__item:hover { color: var(--foreground); background: var(--default-soft, var(--default)); }
+.lk-nav__item[aria-current="page"] { color: var(--foreground); background: var(--surface); box-shadow: var(--surface-shadow); }
+.lk-nav__badge { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 99px; background: var(--accent); color: var(--accent-foreground); font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; font-variant-numeric: tabular-nums; }
+.lk-topbar__end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.lk-avatar-btn { border: 0; padding: 0; background: none; cursor: pointer; border-radius: 999px; display: inline-flex; }
+.lk-avatar-btn:focus-visible { border-radius: 999px; }
+/* On Referrals / Settings (reached from the account menu) the avatar carries the "you are here" ring. */
+.lk-avatar-btn[data-current="true"] { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--accent); }
+
+.lk-main { max-width: var(--lk-content-max); margin: 0 auto; padding: 32px var(--lk-gutter) 120px; }
+
+/* ── Scrolling ─────────────────────────────────────────────────────────────────
+   One rule: the window is the only thing that scrolls, except on wide screens for the three tool
+   screens (My Page, Comments, New post), which mark their root with .lk-fit. There the window stays
+   put, the screen fills the space under the top bar, and only its panes scroll (the page card, the
+   posts list, the comments, the New post editor) while their actions stay in view. Below 1024px those
+   screens fall back to the window scrolling, with their action bars sticky.
+   Next scrolls a new page's first element into view: scroll-padding leaves room for the sticky top bar
+   (and the main padding) so a page always opens at its top, and focused fields never land under the bar. */
+html:has(.lk-shell) { scroll-padding-top: calc(var(--lk-topbar-h) + 32px); }
+@media (min-width: 1024px) {
+  .lk-shell:has(.lk-fit) { height: 100dvh; display: flex; flex-direction: column; }
+  .lk-shell:has(.lk-fit) .lk-main { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding-bottom: 24px; }
+  .lk-fit { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+}
+
+/* Bottom tab bar (phones): the top bar keeps the logo and the avatar. */
+.lk-tabbar { display: none; }
+@media (max-width: 767px) {
+  .lk-nav { display: none; }
+  .lk-main { padding-top: 20px; padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* Room for the tab bar (and a floating action row) under a focused field. */
+  html:has(.lk-shell) { scroll-padding-top: calc(var(--lk-topbar-h) + 20px); scroll-padding-bottom: calc(132px + env(safe-area-inset-bottom)); }
+  .lk-tabbar {
+    display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; inset: auto 0 0 0; z-index: 40;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--separator);
+  }
+  .lk-tabbar__item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0; border-radius: 12px; color: var(--muted); font-size: 11px; font-weight: 500; text-decoration: none; }
+  .lk-tabbar__item .lk-icon { width: 20px; height: 20px; }
+  .lk-tabbar__item[aria-current="page"] { color: var(--foreground); }
+  .lk-tabbar__item[aria-current="page"] .lk-icon { color: var(--accent); }
+  .lk-tabbar__item .lk-nav__badge { position: absolute; top: 0; left: calc(50% + 6px); }
+}
+
+/* ── Account menu (HeroUI Dropdown) ───────────────────────────────────────── */
+.lk-account-menu { min-width: 260px; border-radius: 16px; padding: 4px; }
+.lk-account-menu__header { display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px; }
+.lk-account-menu__name { font-weight: 500; font-size: 14px; }
+.lk-account-menu__sep { margin: 4px 6px; }
+.lk-account-menu .menu-item { font-size: 14px; }
+.lk-account-menu .menu, .lk-account-menu .menu:focus-visible { outline: none; box-shadow: none; }

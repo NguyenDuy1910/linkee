@@ -4,24 +4,56 @@
   const L = (window.L = window.L || {});
 
   // ── Product constants (source: production code) ────────────────────────────
+  // Templates (Design → Template). Each one is a complete look, like a real product: colors, generated
+  // background art, and its own Font, Corners and Button style (applied when it's picked; changeable after).
+  // btnBorder / btnShadow are button details that hold while the template's own colors are in use.
+  const tplArt = (body, defs = "") => "data:image/svg+xml;charset=utf-8," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 375 812" preserveAspectRatio="xMidYMid slice"><defs>${defs}</defs>${body}</svg>`);
+  const rand = (seed) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const glow = (id, cx, cy, r, color, o) => `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}"><stop offset="0" stop-color="${color}" stop-opacity="${o}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`;
+  const flower = (x, y, r, c) => `${[0, 72, 144, 216, 288].map((a) => `<circle cx="${(x + Math.cos((a * Math.PI) / 180) * r * 0.9).toFixed(1)}" cy="${(y + Math.sin((a * Math.PI) / 180) * r * 0.9).toFixed(1)}" r="${(r * 0.62).toFixed(1)}" fill="${c}"/>`).join("")}<circle cx="${x}" cy="${y}" r="${(r * 0.45).toFixed(1)}" fill="#ffd166"/>`;
+  const ART = {
+    midnight: () => { const r = rand(7); return tplArt(`<rect width="375" height="812" fill="url(#a)"/><rect width="375" height="812" fill="url(#b)"/>${[...Array(46)].map(() => `<circle cx="${(r() * 375).toFixed(1)}" cy="${(r() * 812).toFixed(1)}" r="${(0.5 + r() * 1.3).toFixed(2)}" fill="#fff" opacity="${(0.25 + r() * 0.6).toFixed(2)}"/>`).join("")}<circle cx="306" cy="92" r="24" fill="#f4f5fb" opacity=".92"/><circle cx="317" cy="84" r="22" fill="#0d1226"/>`, glow("a", 0.85, 0.06, 0.6, "#7c6cff", 0.55) + glow("b", 0.08, 0.95, 0.6, "#22d3ee", 0.28)); },
+    sunset: () => tplArt(`<ellipse cx="78" cy="118" rx="72" ry="13" fill="#fff" opacity=".32"/><ellipse cx="300" cy="176" rx="58" ry="10" fill="#fff" opacity=".26"/><circle cx="187" cy="770" r="168" fill="url(#s)" mask="url(#m)" opacity=".92"/><path d="M0 812V704l64-34 58 26 82-66 70 48 101-38v172z" fill="#b84a78" opacity=".5"/>`, `<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset="1" stop-color="#ff9f6b"/></linearGradient><mask id="m"><rect width="375" height="812" fill="#fff"/>${[[668, 5], [690, 7], [712, 9], [736, 11]].map(([y, h]) => `<rect y="${y}" width="375" height="${h}" fill="#000"/>`).join("")}</mask>`),
+    forest: () => { const r = rand(11); return tplArt(`<g fill="#21463c"><ellipse cx="338" cy="36" rx="78" ry="22" transform="rotate(-32 338 36)"/><ellipse cx="300" cy="-6" rx="60" ry="18" transform="rotate(-12 300 -6)"/><ellipse cx="18" cy="96" rx="62" ry="17" transform="rotate(38 18 96)"/></g><path d="M0 688c90-48 170-30 240 10s110 20 135-8V812H0z" fill="#1f4038"/><path d="M0 742c100-40 200 20 375-12V812H0z" fill="#29513f"/>${[...Array(14)].map(() => `<circle cx="${(r() * 375).toFixed(1)}" cy="${(160 + r() * 480).toFixed(1)}" r="${(1 + r() * 1.6).toFixed(2)}" fill="#e8f5c8" opacity="${(0.2 + r() * 0.4).toFixed(2)}"/>`).join("")}`); },
+    lavender: () => tplArt(`<rect width="375" height="812" fill="url(#a)"/><rect width="375" height="812" fill="url(#b)"/><rect width="375" height="812" fill="url(#c)"/>`, glow("a", 0.05, 0.12, 0.55, "#ffbfe0", 0.75) + glow("b", 0.95, 0.88, 0.6, "#b4ceff", 0.8) + glow("c", 0.92, 0.08, 0.4, "#c8b4ff", 0.6)),
+    sand: () => tplArt(`<circle cx="298" cy="118" r="58" fill="#e9c69c" opacity=".55"/><path d="M-24 812V646a112 112 0 0 1 224 0v166z" fill="#e8dbc8"/><path d="M252 812V706a68 68 0 0 1 136 0v106" fill="none" stroke="#d6c2a6" stroke-width="3"/><path d="M0 768q190-62 375 0v44H0z" fill="#e2d1b9"/>`),
+    ocean: () => tplArt(`<rect width="375" height="812" fill="url(#a)"/>${[...Array(9)].map((_, i) => `<path d="M-20 ${560 + i * 30}q47-16 94 0t94 0t94 0t94 0t94 0" fill="none" stroke="#fff" stroke-width="2" opacity="${(0.06 + i * 0.02).toFixed(2)}"/>`).join("")}${[[48, 140, 9], [70, 176, 5], [318, 250, 7], [300, 286, 4]].map(([x, y, rr]) => `<circle cx="${x}" cy="${y}" r="${rr}" fill="none" stroke="#fff" stroke-width="1.5" opacity=".3"/>`).join("")}`, glow("a", 0.5, 0, 0.7, "#7fdcff", 0.35)),
+    pop: () => tplArt(`${[...Array(64)].map((_, i) => { const c = i % 8, row = Math.floor(i / 8); const rr = Math.max(0.6, 4.2 - (c + row) * 0.3); return `<circle cx="${375 - 14 - c * 16}" cy="${18 + row * 16}" r="${rr.toFixed(2)}" fill="#111"/>`; }).join("")}<path d="M44 92l9 19 21 3-15 15 4 21-19-10-19 10 4-21-15-15 21-3z" fill="#ff5ca8" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/><path d="M-10 752q25-30 50 0t50 0t50 0t50 0" fill="none" stroke="#ff5ca8" stroke-width="10" stroke-linecap="round"/><circle cx="332" cy="764" r="42" fill="#4d7cff" stroke="#111" stroke-width="3"/>`),
+    bloom: () => tplArt(`<g fill="#8cc49a" opacity=".8"><ellipse cx="86" cy="104" rx="20" ry="8" transform="rotate(-30 86 104)"/><ellipse cx="262" cy="760" rx="22" ry="9" transform="rotate(25 262 760)"/><ellipse cx="96" cy="748" rx="18" ry="7" transform="rotate(-40 96 748)"/></g>${flower(42, 70, 26, "#ff9fbe")}${flower(330, 128, 18, "#ffb3c9")}${flower(302, 742, 34, "#ff8fb3")}${flower(58, 776, 20, "#ffc2d4")}${flower(352, 34, 12, "#ff8fb3")}`),
+    terrazzo: () => { const r = rand(23); const C = ["#e07a5f", "#81b29a", "#f2cc8f", "#3d405b", "#c9ada7"]; return tplArt([...Array(80)].map(() => { const x = r() * 375, y = r() * 812, s = 3 + r() * 8; const pts = [0, 1, 2, 3].map((k) => { const a = k * 1.57 + r() * 1.2; const d = s * (0.6 + r() * 0.6); return `${(x + Math.cos(a) * d).toFixed(1)},${(y + Math.sin(a) * d).toFixed(1)}`; }).join(" "); return `<polygon points="${pts}" fill="${C[Math.floor(r() * C.length)]}" opacity=".75"/>`; }).join("")); },
+  };
   L.THEMES = [
-    { id: "minimal", label: "Minimal", background: "#fafafa", base: "#fafafa", text: "#18181b", muted: "#52525b", accent: "#18181b", accentText: "#ffffff" },
-    { id: "midnight", label: "Midnight", background: "linear-gradient(180deg, #0b1020 0%, #151b33 100%)", base: "#10152a", text: "#f4f5fb", muted: "#a7adc6", accent: "#f4f5fb", accentText: "#10152a" },
-    { id: "sunset", label: "Sunset", background: "linear-gradient(160deg, #ffb88c 0%, #ff8a7a 45%, #de6fa1 100%)", base: "#ff8a7a", text: "#2a0f1c", muted: "#5b2a3d", accent: "#2a0f1c", accentText: "#fff4ef" },
-    { id: "forest", label: "Forest", background: "#16302b", base: "#16302b", text: "#eef5ef", muted: "#a9c2b4", accent: "#d9ead3", accentText: "#16302b" },
-    { id: "lavender", label: "Lavender", background: "linear-gradient(180deg, #f3efff 0%, #e6defc 100%)", base: "#ece6fe", text: "#2b2045", muted: "#5f5480", accent: "#5b45c9", accentText: "#ffffff" },
-    { id: "sand", label: "Sand", background: "#f3ece1", base: "#f3ece1", text: "#3b2f24", muted: "#6e5e4e", accent: "#3b2f24", accentText: "#f8f3ea" },
-  ];
+    { id: "minimal", label: "Minimal", background: "#fafafa", base: "#fafafa", text: "#18181b", muted: "#52525b", accent: "#18181b", accentText: "#ffffff", font: "sans", shape: "rounded", fill: "solid" },
+    { id: "midnight", label: "Midnight", background: "linear-gradient(180deg, #0b1020 0%, #151b33 100%)", base: "#10152a", text: "#f4f5fb", muted: "#a7adc6", accent: "#f4f5fb", accentText: "#10152a", font: "display", shape: "pill", fill: "outline" },
+    { id: "sunset", label: "Sunset", background: "linear-gradient(160deg, #ffb88c 0%, #ff8a7a 45%, #de6fa1 100%)", base: "#ff8a7a", text: "#2a0f1c", muted: "#5b2a3d", accent: "#2a0f1c", accentText: "#fff4ef", font: "display", shape: "pill", fill: "solid" },
+    { id: "forest", label: "Forest", background: "#16302b", base: "#16302b", text: "#eef5ef", muted: "#a9c2b4", accent: "#d9ead3", accentText: "#16302b", font: "serif", shape: "rounded", fill: "soft" },
+    { id: "lavender", label: "Lavender", background: "linear-gradient(180deg, #f3efff 0%, #e6defc 100%)", base: "#ece6fe", text: "#2b2045", muted: "#5f5480", accent: "#5b45c9", accentText: "#ffffff", font: "rounded", shape: "pill", fill: "solid" },
+    { id: "sand", label: "Sand", background: "#f3ece1", base: "#f3ece1", text: "#3b2f24", muted: "#6e5e4e", accent: "#3b2f24", accentText: "#f8f3ea", font: "serif", shape: "pill", fill: "solid" },
+    { id: "ocean", label: "Ocean", background: "linear-gradient(180deg, #063a5b 0%, #0a7ea4 100%)", base: "#0b5c80", text: "#f0f9ff", muted: "#b5dcef", accent: "#ffffff", accentText: "#063a5b", font: "sans", shape: "rounded", fill: "solid" },
+    { id: "pop", label: "Pop", background: "#ffd84d", base: "#ffd84d", text: "#111111", muted: "#3d3a2a", accent: "#ffffff", accentText: "#111111", btnBorder: "#111111", btnShadow: "4px 4px 0 #111111", font: "display", shape: "square", fill: "solid" },
+    { id: "bloom", label: "Bloom", background: "linear-gradient(180deg, #ffeef3 0%, #ffd3df 100%)", base: "#ffe4ec", text: "#4a1530", muted: "#7d4560", accent: "#d63f7a", accentText: "#ffffff", font: "script", shape: "pill", fill: "solid" },
+    { id: "terrazzo", label: "Terrazzo", background: "#f6f1ea", base: "#f6f1ea", text: "#2d2a26", muted: "#6b645b", accent: "#2d2a26", accentText: "#f6f1ea", btnShadow: "3px 3px 0 #e07a5f", font: "mono", shape: "square", fill: "outline" },
+  ].map((t) => (ART[t.id] ? { ...t, art: ART[t.id]() } : t));
+  /** A template's complete look, as stored in page.theme. */
+  L.lookTheme = (id) => {
+    const t = L.THEMES.find((x) => x.id === id) || L.THEMES[0];
+    return { preset: t.id, font: t.font, buttonShape: t.shape, buttonFill: t.fill, background: null, text: null, accent: null };
+  };
+  // Creator page fonts (Design → Font), real web fonts so samples look the same on every OS. `scale`
+  // evens out optical size (Caveat runs small). Separate from the product font (Geologica).
   L.FONTS = [
-    { id: "sans", label: "Sans", stack: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' },
-    { id: "serif", label: "Serif", stack: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' },
-    { id: "mono", label: "Mono", stack: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' },
-    { id: "rounded", label: "Rounded", stack: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", system-ui, sans-serif' },
+    { id: "sans", label: "Sans", stack: '"Inter", ui-sans-serif, system-ui, sans-serif' },
+    { id: "serif", label: "Serif", stack: '"Fraunces", ui-serif, Georgia, serif' },
+    { id: "mono", label: "Mono", stack: '"Space Mono", ui-monospace, Menlo, monospace', scale: 0.92 },
+    { id: "rounded", label: "Rounded", stack: '"Nunito", ui-rounded, system-ui, sans-serif' },
+    { id: "display", label: "Display", stack: '"Bricolage Grotesque", system-ui, sans-serif' },
+    { id: "script", label: "Script", stack: '"Caveat", "Segoe Script", cursive', scale: 1.3 },
   ];
+  // Corners (stored as theme.buttonShape) and Button style (theme.buttonFill), in display order.
   L.SHAPES = [
+    { id: "square", label: "Square", radius: "4px" },
     { id: "rounded", label: "Rounded", radius: "14px" },
     { id: "pill", label: "Pill", radius: "9999px" },
-    { id: "square", label: "Square", radius: "4px" },
   ];
   L.FILLS = [
     { id: "solid", label: "Solid" },
@@ -111,14 +143,14 @@
     { id: "fb1", provider: "FACEBOOK", name: "Maya Rivers Ceramics", handle: "Facebook Page", status: "CONNECTED", connectedAt: "Connected Oct 2" },
   ];
   // ── Engagement model ──────────────────────────────────────────────────────
-  // Three ideas stay separate in data, even though the Inbox shows them as one thread under a post:
+  // Three ideas stay separate in data, even though Comments shows them as one thread under a post:
   //   event type   what happened           events[].type  COMMENT · DM_IN · REPLY · DM_OUT · AUTO_REPLY
   //   intent       what the person wants   convo.cat      INTERESTED · QUESTION · FEEDBACK · OTHER
   //   attention    does the creator act    convo.status   TODO · DONE
   // A conversation is one person on one post. Comments on different posts never merge.
   L.CATS = [
     { id: "INTERESTED", label: "Interested", one: "Interested" },
-    { id: "QUESTION", label: "Questions", one: "Question" },
+    { id: "QUESTION", label: "Questions", one: "Questions" },
     { id: "FEEDBACK", label: "Feedback", one: "Feedback" },
     { id: "OTHER", label: "Other", one: "Other" },
   ];
@@ -180,7 +212,7 @@
     k8: { public: "Thank you! That one's called Oat Milk — it's in Friday's spring drop 🤍", private: "Hi Daniel! That glaze is Oat Milk — it's in Friday's spring drop at 10am PT." },
     k9: { public: "Funny you ask — kintsugi is on my list for winter. Stay tuned!", private: "Hi Priya! Kintsugi is on my list for winter — I'll share it as soon as it's ready." },
   };
-  /** Draft for a conversation. `attempt` > 0 ("Try another") moves past the scripted draft to a different one. */
+  /** Draft for a conversation. `attempt` > 0 ("New draft") moves past the scripted draft to a different one. */
   L.suggestFor = (s, c, mode, attempt = 0) => {
     const scripted = L.SUGGESTIONS[c.id];
     const lastIn = [...c.events].reverse().find((e) => e.type === "COMMENT" || e.type === "DM_IN");
@@ -196,10 +228,12 @@
 
   L.PERSONAS = {
     maya: { label: "Returning creator · Pro", hint: "Maya, busy page, Instagram + Facebook" },
-    free: { label: "Returning creator · Free", hint: "Same page, AI and Post to All locked" },
+    free: { label: "Returning creator · Free", hint: "Same page; AI drafts, Automations and New post locked" },
     reconnect: { label: "Connection expired", hint: "Instagram needs reconnecting" },
     new: { label: "Brand-new visitor", hint: "Starts at the landing page" },
   };
+  // Feature files register seeds: L.SEEDS.<key> = (persona, base) => value; L.makeState stores it at base[key].
+  L.SEEDS = {};
 
   // ── Prefilled sample data ────────────────────────────────────────────────
   // Reviewers click instead of type: forms open with realistic values. Action Explorer demos turn
@@ -247,7 +281,7 @@
       draft: { destinations: ["ig1", "fb1"], media: [], caption: "" },
       linkSample: 0,
       setup: { welcome: false }, // true once, right after onboarding: "Your page is live" on My Page
-      inbox: { view: "post", post: "p1", cat: "ALL", active: "k1" },
+      comments: { post: "p1", cat: "ALL", active: "k1" },
       sim: { aiFails: false, publishFails: false },
     };
     if (persona === "free") {
@@ -265,10 +299,11 @@
       base.ai = { tone: "FRIENDLY", language: "auto", brandContext: "", skipWords: [], autoReply: false, usage: { suggestions: 0, autoReplies: 0 } };
       base.draft = { destinations: [], media: [], caption: "" };
       base.setup = { welcome: false };
-      base.inbox = { view: "post", post: null, cat: "ALL", active: null };
+      base.comments = { post: null, cat: "ALL", active: null };
     }
     if (L.prefill !== false && base.accounts.length) base.draft = L.sampleDraft(base, 0);
     base.saved = JSON.parse(JSON.stringify(base.page));
+    for (const [key, seed] of Object.entries(L.SEEDS)) base[key] = seed(persona, base);
     return base;
   };
 })();

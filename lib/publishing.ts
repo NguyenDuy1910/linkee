@@ -1,22 +1,12 @@
 import "server-only";
 import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
-import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { db } from "@/lib/db";
 import { isPublicHttpsAppUrl } from "@/lib/env";
-import type { Job, MediaAsset, PostTarget, Prisma, SocialAccount, TargetStatus } from "@/lib/generated/prisma/client";
-import { enqueueJob, PermanentJobError, type JobHandler, type JobResult } from "@/lib/jobs";
-import { publicMediaUrl, toMediaDTO, type MediaDTO } from "@/lib/media";
-import { UPGRADE_MESSAGE } from "@/lib/plans";
-import {
-  MAX_CAPTION_LENGTH,
-  MAX_MEDIA,
-  PROVIDER_LABELS,
-  PUBLIC_MEDIA_URL_MESSAGE,
-  validateForProvider,
-  type PublishProvider,
-} from "@/lib/publishing-rules";
-import type { CurrentUser } from "@/lib/session";
+import type { Job, PostTarget, SocialAccount } from "@/lib/generated/prisma/client";
+import { PermanentJobError, type JobHandler, type JobResult } from "@/lib/jobs";
+import { publicMediaUrl } from "@/lib/media";
+import { PUBLIC_MEDIA_URL_MESSAGE } from "@/lib/publishing-rules";
 import { publishToPage, type PublishMedia } from "@/lib/social/facebook";
 import {
   createInstagramContainers,
@@ -29,304 +19,35 @@ import { describeMetaError, MetaApiError } from "@/lib/social/meta";
 import { getAccessToken, noteProviderError } from "@/lib/social/tokens";
 
 /**
- * Post to All.
+ * Publish worker. lib/data/posts.ts submits a post (one PostTarget + one job per destination);
+ * each target then publishes, fails and retries independently here. Media goes to Meta as absolute
+ * public URLs (`publicMediaUrl`), which is why publishing needs a public HTTPS APP_URL.
  *
- * Drafts store caption + ordered media only. The schema has no draft-destinations table, so
- * destinations are chosen in the composer at publish time (PostTarget rows exist only once a
- * post is submitted). Submitting writes the post, one PostTarget per destination and one
- * durable job per target in a single transaction; each target then publishes, fails and
- * retries independently.
+ * Outcomes:
+ * - PUBLISHED: Meta confirmed (remoteUrl = permalink, or the profile URL if unknown).
+ * - FAILED: Meta rejected it or it can't run (error = user-facing message via `describeMetaError`).
+ *   Safe to Retry.
+ * - UNCONFIRMED: the publish request may have gone through but we never saw the answer:
+ *   - Facebook: network drop / timeout / 5xx / code 1-2 on the publish call, or a run that stopped
+ *     mid-request (target found PUBLISHING). Facebook has no container to check, so we never repeat it.
+ *   - Instagram: the container was FINISHED and `media_publish` kept failing transiently until the
+ *     job ran out of attempts. (Earlier attempts are safe to repeat: each re-reads the container
+ *     status first and records PUBLISHED if the previous call actually went through.)
+ *   The creator checks their profile and picks "It's there" or "Publish again" (lib/data/posts.ts).
  */
 
 export const PUBLISH_JOB_TYPE = "post.publishTarget";
-const PUBLISH_MAX_ATTEMPTS = 4;
+export const PUBLISH_MAX_ATTEMPTS = 4;
 /** Instagram video processing: poll every 10s, give up 20 minutes after the job was queued. */
 const IG_POLL_MS = 10_000;
 const IG_PROCESSING_LIMIT_MS = 20 * 60_000;
 
-// ───────────────────────────── Input schemas ─────────────────────────────
+const UNCONFIRMED_FACEBOOK = "We couldn't confirm whether this post reached Facebook. Check your Page.";
+const UNCONFIRMED_INSTAGRAM = "We couldn't confirm whether this post reached Instagram. Check your profile.";
 
-const id = z.string().trim().min(1).max(64);
-
-export const draftInputSchema = z.object({
-  postId: id.optional(),
-  caption: z
-    .string()
-    .trim()
-    .max(MAX_CAPTION_LENGTH, `Captions can be at most ${MAX_CAPTION_LENGTH.toLocaleString("en-US")} characters.`),
-  mediaIds: z
-    .array(id)
-    .max(MAX_MEDIA, `Add at most ${MAX_MEDIA} photos or videos.`)
-    .refine((ids) => new Set(ids).size === ids.length, "The same file was added twice."),
-});
-export type DraftInput = z.infer<typeof draftInputSchema>;
-
-export const submitInputSchema = draftInputSchema.extend({
-  accountIds: z
-    .array(id)
-    .min(1, "Choose at least one destination.")
-    .max(50)
-    .transform((ids) => [...new Set(ids)]),
-});
-export type SubmitInput = z.infer<typeof submitInputSchema>;
-
-/** User-facing failure raised inside transactions; rolls back and becomes `fail(message)`. */
-class PublishError extends Error {}
-
-// ───────────────────────────── Read models for the UI ─────────────────────────────
-
-export interface PublishAccountDTO {
-  id: string;
-  provider: PublishProvider;
-  name: string;
-  username: string | null;
-  avatarUrl: string | null;
-  status: "ACTIVE" | "NEEDS_RECONNECT";
-  statusMessage: string | null;
+async function unconfirmTarget(targetId: string, error: string): Promise<void> {
+  await db.postTarget.update({ where: { id: targetId }, data: { status: "UNCONFIRMED", error: error.slice(0, 1000) } });
 }
-
-export interface DraftDTO {
-  id: string;
-  caption: string;
-  media: MediaDTO[];
-}
-
-export interface TargetDTO {
-  id: string;
-  provider: PublishProvider;
-  accountName: string;
-  status: TargetStatus;
-  remoteUrl: string | null;
-  error: string | null;
-  publishedAt: Date | null;
-}
-
-export interface PostHistoryItem {
-  id: string;
-  caption: string;
-  status: "DRAFT" | "SUBMITTED";
-  createdAt: Date;
-  submittedAt: Date | null;
-  cover: { kind: "IMAGE" | "VIDEO"; url: string } | null;
-  mediaCount: number;
-  targets: TargetDTO[];
-}
-
-/** Connected Instagram accounts and Facebook Pages (no token fields). */
-export async function listPublishAccounts(userId: string): Promise<PublishAccountDTO[]> {
-  const rows = await db.socialAccount.findMany({
-    where: { userId, provider: { in: ["INSTAGRAM", "FACEBOOK"] } },
-    orderBy: [{ provider: "asc" }, { createdAt: "asc" }],
-    select: { id: true, provider: true, displayName: true, username: true, avatarUrl: true, status: true, statusMessage: true },
-  });
-  return rows.map((a) => ({
-    id: a.id,
-    provider: a.provider,
-    name: accountLabel(a),
-    username: a.username,
-    avatarUrl: a.avatarUrl,
-    status: a.status,
-    statusMessage: a.statusMessage,
-  }));
-}
-
-export async function getDraft(userId: string, postId: string): Promise<DraftDTO | null> {
-  const post = await db.post.findFirst({
-    where: { id: postId, userId, status: "DRAFT" },
-    include: { media: { orderBy: { position: "asc" }, include: { media: true } } },
-  });
-  return post ? { id: post.id, caption: post.caption, media: post.media.map((pm) => toMediaDTO(pm.media)) } : null;
-}
-
-/** Latest 20 posts, drafts first. */
-export async function listRecentPosts(userId: string): Promise<PostHistoryItem[]> {
-  const posts = await db.post.findMany({
-    where: { userId },
-    orderBy: [{ status: "asc" }, { createdAt: "desc" }],
-    take: 20,
-    include: {
-      media: { orderBy: { position: "asc" }, include: { media: true } },
-      targets: { orderBy: { createdAt: "asc" } },
-    },
-  });
-  return posts.map((p) => {
-    const first = p.media[0]?.media;
-    return {
-      id: p.id,
-      caption: p.caption,
-      status: p.status,
-      createdAt: p.createdAt,
-      submittedAt: p.submittedAt,
-      cover: first ? { kind: first.kind, url: toMediaDTO(first).url } : null,
-      mediaCount: p.media.length,
-      targets: p.targets.map((t) => ({
-        id: t.id,
-        provider: t.provider,
-        accountName: t.accountName,
-        status: t.status,
-        remoteUrl: t.remoteUrl,
-        error: t.error,
-        publishedAt: t.publishedAt,
-      })),
-    };
-  });
-}
-
-// ───────────────────────────── Commands ─────────────────────────────
-
-function accountLabel(a: Pick<SocialAccount, "provider" | "displayName" | "username">): string {
-  return a.provider === "INSTAGRAM" && a.username ? `@${a.username}` : a.displayName;
-}
-
-/** Owned media in the requested order, or null if any id is missing / not the user's. */
-async function loadOwnedMedia(userId: string, mediaIds: readonly string[]): Promise<MediaAsset[] | null> {
-  if (mediaIds.length === 0) return [];
-  const rows = await db.mediaAsset.findMany({ where: { id: { in: [...mediaIds] }, userId } });
-  const byId = new Map(rows.map((m) => [m.id, m]));
-  const ordered = mediaIds.map((mid) => byId.get(mid));
-  return ordered.every(Boolean) ? (ordered as MediaAsset[]) : null;
-}
-
-const MISSING_MEDIA = "Some media is no longer available. Remove it and upload it again.";
-
-/** Writes caption + ordered media to a new post or an existing DRAFT the user owns. */
-async function writePostContent(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  input: DraftInput,
-  extra: { status: "DRAFT" } | { status: "SUBMITTED"; submittedAt: Date },
-): Promise<string> {
-  let postId: string;
-  if (input.postId) {
-    // Status guard makes a second submit (double click, second tab) a no-op failure.
-    const { count } = await tx.post.updateMany({
-      where: { id: input.postId, userId, status: "DRAFT" },
-      data: { caption: input.caption, ...extra },
-    });
-    if (count === 0) throw new PublishError("This post was already published or deleted. Start a new post.");
-    await tx.postMedia.deleteMany({ where: { postId: input.postId } });
-    postId = input.postId;
-  } else {
-    postId = (await tx.post.create({ data: { userId, caption: input.caption, ...extra }, select: { id: true } })).id;
-  }
-  if (input.mediaIds.length > 0) {
-    await tx.postMedia.createMany({
-      data: input.mediaIds.map((mediaAssetId, position) => ({ postId, mediaAssetId, position })),
-    });
-  }
-  return postId;
-}
-
-async function runCommand<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
-  try {
-    return ok(await fn());
-  } catch (err) {
-    if (err instanceof PublishError) return fail(err.message);
-    throw err;
-  }
-}
-
-export async function saveDraft(user: CurrentUser, input: DraftInput): Promise<ActionResult<{ postId: string }>> {
-  if (!input.caption && input.mediaIds.length === 0) return fail("Add a caption or media before saving a draft.");
-  if (!(await loadOwnedMedia(user.id, input.mediaIds))) return fail(MISSING_MEDIA);
-  return runCommand(async () => ({
-    postId: await db.$transaction((tx) => writePostContent(tx, user.id, input, { status: "DRAFT" })),
-  }));
-}
-
-/**
- * Validates every destination server-side, then atomically marks the post SUBMITTED, creates
- * one PENDING target per destination and queues one publish job per target.
- */
-export async function submitPost(
-  user: CurrentUser,
-  input: SubmitInput,
-): Promise<ActionResult<{ postId: string; targetCount: number }>> {
-  if (!user.entitlements.publishing) return fail(UPGRADE_MESSAGE);
-
-  const accounts = await db.socialAccount.findMany({
-    where: { id: { in: input.accountIds }, userId: user.id, provider: { in: ["INSTAGRAM", "FACEBOOK"] } },
-    select: { id: true, provider: true, displayName: true, username: true, status: true },
-  });
-  if (accounts.length !== input.accountIds.length) {
-    return fail("One of the selected accounts is no longer connected. Refresh the page and try again.");
-  }
-  const disconnected = accounts.filter((a) => a.status !== "ACTIVE");
-  if (disconnected.length > 0) {
-    return fail(`Reconnect ${disconnected.map(accountLabel).join(", ")} in Settings before publishing.`);
-  }
-
-  const media = await loadOwnedMedia(user.id, input.mediaIds);
-  if (!media) return fail(MISSING_MEDIA);
-
-  const problems: string[] = [];
-  if (media.length > 0 && !isPublicHttpsAppUrl()) problems.push(PUBLIC_MEDIA_URL_MESSAGE);
-  for (const account of accounts) {
-    const { errors } = validateForProvider(account.provider, { caption: input.caption, media });
-    for (const error of errors) problems.push(`${PROVIDER_LABELS[account.provider]} · ${accountLabel(account)}: ${error}`);
-  }
-  if (problems.length > 0) return fail(problems.join("\n"));
-
-  return runCommand(() =>
-    db.$transaction(async (tx) => {
-      const postId = await writePostContent(tx, user.id, input, { status: "SUBMITTED", submittedAt: new Date() });
-      for (const account of accounts) {
-        // Unique (postId, socialAccountId) rules out duplicate destinations.
-        const target = await tx.postTarget.create({
-          data: { postId, socialAccountId: account.id, provider: account.provider, accountName: accountLabel(account) },
-          select: { id: true },
-        });
-        await enqueueJob(
-          PUBLISH_JOB_TYPE,
-          { targetId: target.id },
-          { dedupeKey: `publish:${target.id}:0`, maxAttempts: PUBLISH_MAX_ATTEMPTS },
-          tx,
-        );
-      }
-      return { postId, targetCount: accounts.length };
-    }),
-  );
-}
-
-/** Re-queues one FAILED destination. Successful destinations are never touched. */
-export async function retryTarget(user: CurrentUser, targetId: string): Promise<ActionResult> {
-  if (!user.entitlements.publishing) return fail(UPGRADE_MESSAGE);
-  const target = await db.postTarget.findFirst({
-    where: { id: targetId, post: { userId: user.id } },
-    select: { id: true, status: true, attempts: true, accountName: true, socialAccount: { select: { status: true } } },
-  });
-  if (!target) return fail("This post no longer exists.");
-  if (target.status !== "FAILED") return fail("Only failed destinations can be retried.");
-  if (!target.socialAccount) {
-    return fail(`${target.accountName} was disconnected from Linkee. Connect it again and create a new post.`);
-  }
-  if (target.socialAccount.status !== "ACTIVE") return fail(`Reconnect ${target.accountName} in Settings, then retry.`);
-
-  const result = await runCommand(() =>
-    db.$transaction(async (tx) => {
-      const { count } = await tx.postTarget.updateMany({
-        where: { id: target.id, status: "FAILED" },
-        data: { status: "PENDING", error: null },
-      });
-      if (count === 0) throw new PublishError("This destination is already being retried.");
-      // `attempts` grows on every claim, so each retry gets a fresh idempotency key.
-      const queued = await enqueueJob(
-        PUBLISH_JOB_TYPE,
-        { targetId: target.id },
-        { dedupeKey: `publish:${target.id}:${target.attempts}`, maxAttempts: PUBLISH_MAX_ATTEMPTS },
-        tx,
-      );
-      if (!queued) throw new PublishError("This destination is already being retried.");
-    }),
-  );
-  return result.ok ? ok() : result;
-}
-
-export async function deleteDraft(user: CurrentUser, postId: string): Promise<ActionResult> {
-  const { count } = await db.post.deleteMany({ where: { id: postId, userId: user.id, status: "DRAFT" } });
-  return count === 0 ? fail("Only drafts can be deleted.") : ok();
-}
-
 // ───────────────────────────── Worker ─────────────────────────────
 
 const payloadSchema = z.object({ targetId: z.string().min(1) });
@@ -358,8 +79,8 @@ export const handlePublishTarget: JobHandler = async (payload, job) => {
       post: { include: { media: { orderBy: { position: "asc" }, include: { media: true } } } },
     },
   });
-  // Post deleted, already done, or failed and awaiting a manual retry.
-  if (!target || target.status === "PUBLISHED" || target.status === "FAILED") return;
+  // Post deleted, already done, or waiting for the creator (Retry / It's there / Publish again).
+  if (!target || target.status === "PUBLISHED" || target.status === "FAILED" || target.status === "UNCONFIRMED") return;
 
   if (target.status === "PENDING") {
     const { count } = await db.postTarget.updateMany({
@@ -369,10 +90,7 @@ export const handlePublishTarget: JobHandler = async (payload, job) => {
     if (count === 0) return;
   } else if (target.provider === "FACEBOOK") {
     // PUBLISHING on entry means a previous run stopped mid-request; the post may exist.
-    await failTarget(
-      target.id,
-      "We couldn't confirm whether this post reached Facebook. Check your Page before retrying.",
-    );
+    await unconfirmTarget(target.id, UNCONFIRMED_FACEBOOK);
     return;
   }
   // Instagram targets already PUBLISHING continue: container polling or crash recovery.
@@ -469,7 +187,18 @@ async function publishInstagram(
       break;
   }
 
-  const mediaId = await publishContainer(igUserId, containerId, token);
+  let mediaId: string;
+  try {
+    mediaId = await publishContainer(igUserId, containerId, token);
+  } catch (err) {
+    // Last attempt and still no answer: the post may be live. Earlier attempts rethrow; the next
+    // run re-reads the container status before publishing again.
+    if (err instanceof MetaApiError && err.isTransient && !err.isRateLimited && job.attempts >= job.maxAttempts) {
+      await unconfirmTarget(target.id, UNCONFIRMED_INSTAGRAM);
+      return;
+    }
+    throw err;
+  }
   let permalink: string | null = null;
   try {
     permalink = await getPermalink(mediaId, token);
@@ -493,10 +222,7 @@ async function handlePublishFailure(target: PostTarget, account: SocialAccount, 
   if (target.provider === "FACEBOOK" && err.isTransient && !err.isRateLimited) {
     // Network drop, timeout, 5xx or code 1/2: Facebook may have created the post anyway and
     // keeps no container we could check, so never repeat it automatically.
-    await failTarget(
-      target.id,
-      `We couldn't confirm whether this post reached Facebook (${err.message}). Check your Page before retrying.`,
-    );
+    await unconfirmTarget(target.id, UNCONFIRMED_FACEBOOK);
     return;
   }
   if (err.isTransient && job.attempts < job.maxAttempts) {

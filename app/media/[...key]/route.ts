@@ -1,12 +1,11 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import { Readable } from "node:stream";
 import { db } from "@/lib/db";
-import { filePathFor, STORAGE_KEY_PATTERN } from "@/lib/media";
+import { STORAGE_KEY_PATTERN } from "@/lib/media";
+import { getObject, headObject } from "@/lib/storage";
 
 /**
- * Public media by unguessable key. Meta's servers fetch publishing media from here,
- * so it must be reachable over public HTTPS (APP_URL). Supports byte ranges for video.
+ * Public media by unguessable key, streamed from object storage. Meta's servers fetch
+ * publishing media from here, so it must be reachable over public HTTPS (APP_URL). Byte
+ * ranges (video) are passed through to storage.
  */
 export async function GET(request: Request, ctx: RouteContext<"/media/[...key]">) {
   const key = (await ctx.params).key.join("/");
@@ -15,14 +14,6 @@ export async function GET(request: Request, ctx: RouteContext<"/media/[...key]">
   const asset = await db.mediaAsset.findUnique({ where: { storageKey: key }, select: { mimeType: true } });
   if (!asset) return new Response("Not found", { status: 404 });
 
-  const filePath = filePathFor(key);
-  let size: number;
-  try {
-    size = (await stat(filePath)).size;
-  } catch {
-    return new Response("Not found", { status: 404 });
-  }
-
   const headers = new Headers({
     "Content-Type": asset.mimeType,
     "Accept-Ranges": "bytes",
@@ -30,22 +21,24 @@ export async function GET(request: Request, ctx: RouteContext<"/media/[...key]">
     "X-Content-Type-Options": "nosniff",
   });
 
-  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");
-  if (range && (range[1] || range[2])) {
-    const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-    const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-    if (start > end || start >= size) {
-      return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
-    }
-    headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
-    headers.set("Content-Length", String(end - start + 1));
-    const stream = Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream;
-    return new Response(stream, { status: 206, headers });
+  if (request.method === "HEAD") {
+    const head = await headObject(key);
+    if (!head) return new Response("Not found", { status: 404 });
+    headers.set("Content-Length", String(head.contentLength));
+    return new Response(null, { status: 200, headers });
   }
 
-  headers.set("Content-Length", String(size));
-  if (request.method === "HEAD") return new Response(null, { status: 200, headers });
-  return new Response(Readable.toWeb(createReadStream(filePath)) as ReadableStream, { status: 200, headers });
+  // Only single "bytes=a-b" ranges; anything else gets the whole file.
+  const range = /^bytes=\d*-\d*$/.test(request.headers.get("range") ?? "") ? request.headers.get("range")! : undefined;
+  const object = await getObject(key, range === "bytes=-" ? undefined : range);
+  if (object === null) return new Response("Not found", { status: 404 });
+  if (object === "unsatisfiable") {
+    const head = await headObject(key);
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${head?.contentLength ?? 0}` } });
+  }
+  headers.set("Content-Length", String(object.contentLength));
+  if (object.contentRange) headers.set("Content-Range", object.contentRange);
+  return new Response(object.body, { status: object.contentRange ? 206 : 200, headers });
 }
 
 export { GET as HEAD };

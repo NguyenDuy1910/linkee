@@ -1,17 +1,26 @@
 @import "tailwindcss";
 @import "@heroui/styles";
 
-/* Linkee brand on top of the HeroUI default theme (light). */
-:root {
-  --accent: oklch(0.52 0.2 277);
-  --accent-foreground: oklch(0.99 0 0);
-  --focus: var(--accent);
-  --radius: 0.625rem;
-}
+/* One file per area, each owned by one slice (see the header comment in each file). */
+@import "../styles/tokens.css";
+@import "../styles/ui.css";
+@import "../styles/shell.css";
+@import "../styles/bio.css";
+@import "../styles/my-page.css";
+@import "../styles/landing.css";
+@import "../styles/auth.css";
+@import "../styles/onboarding.css";
+@import "../styles/public.css";
+@import "../styles/comments.css";
+@import "../styles/new-post.css";
+@import "../styles/automations.css";
+@import "../styles/analytics.css";
+@import "../styles/referrals.css";
+@import "../styles/settings.css";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-geologica), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 html {

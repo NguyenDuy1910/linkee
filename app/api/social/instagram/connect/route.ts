@@ -1,33 +1,45 @@
-import { NextResponse } from "next/server";
-import { signNotice, signState } from "@/lib/crypto";
-import { db } from "@/lib/db";
-import { env, isInstagramConfigured } from "@/lib/env";
-import { getCurrentUser } from "@/lib/session";
+import { redirect } from "next/navigation";
+import type { NextRequest } from "next/server";
+import { authPage, cleanRef, flashError, parseIntent, safeNext, startBinding } from "@/app/api/social/flow";
+import { signState } from "@/lib/crypto";
+import { connectionLimit, connectionLimitMessage, listConnections } from "@/lib/data/connections";
+import { getCurrentUser } from "@/lib/data/session";
+import { isInstagramConfigured } from "@/lib/env";
 import { instagramAuthorizeUrl } from "@/lib/social/instagram";
 
-/** Starts "Instagram API with Instagram Login" OAuth for the signed-in user. */
-export async function GET() {
-  const base = env().APP_URL;
+/**
+ * Starts Instagram API with Unified Login (Facebook Login for Business with INSTAGRAM_CONFIG_ID).
+ * - `?next=<path>` (signed in): Connect / Reconnect Instagram, then back to `next`.
+ * - `?intent=signup|login&ref=<username>` (signed out): "Continue with Instagram" sign-in.
+ */
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
   const user = await getCurrentUser();
-  if (!user) return NextResponse.redirect(new URL("/login", base));
+
+  if (params.has("intent")) {
+    const intent = parseIntent(params.get("intent"));
+    const ref = cleanRef(params.get("ref"));
+    if (user) redirect("/dashboard/my-page");
+    if (!isInstagramConfigured()) {
+      await flashError("Instagram sign-in isn't available", "It isn't configured on this server. Use email instead.");
+      redirect(authPage(intent, ref));
+    }
+    const { bind } = await startBinding("instagram");
+    redirect(instagramAuthorizeUrl(signState({ userId: "", provider: "instagram", intent, ref, bind })));
+  }
+
+  if (!user) redirect("/login");
+  const next = safeNext(params.get("next"));
   if (!isInstagramConfigured()) {
-    return NextResponse.redirect(new URL("/dashboard/settings?error=instagram_not_configured", base));
+    await flashError("Couldn't connect Instagram", "Instagram isn't configured on this server yet.");
+    redirect(next);
   }
-
-  const accounts = await db.socialAccount.findMany({
-    where: { userId: user.id },
-    select: { provider: true },
-  });
-  // Could be a reconnect of an existing Instagram account; the callback enforces the exact limit.
-  const mayBeReconnect = accounts.some((a) => a.provider === "INSTAGRAM");
-  if (!mayBeReconnect && accounts.length >= user.entitlements.maxSocialAccounts) {
-    const message = `Your ${user.entitlements.label} plan allows ${user.entitlements.maxSocialAccounts} connected accounts. Disconnect one to add another.`;
-    const url = new URL("/dashboard/settings", base);
-    url.searchParams.set("error", "account_limit");
-    url.searchParams.set("message", message);
-    url.searchParams.set("sig", signNotice(message));
-    return NextResponse.redirect(url);
+  // Reconnecting Instagram accounts doesn't add any; the callback enforces the exact limit.
+  const connections = await listConnections(user.id);
+  const mayBeReconnect = connections.some((c) => c.provider === "INSTAGRAM");
+  if (!mayBeReconnect && connections.length >= connectionLimit(user)) {
+    await flashError("Connection limit reached", connectionLimitMessage(user.plan));
+    redirect(next);
   }
-
-  return NextResponse.redirect(instagramAuthorizeUrl(signState({ userId: user.id, provider: "instagram" })));
+  redirect(instagramAuthorizeUrl(signState({ userId: user.id, provider: "instagram", next })));
 }

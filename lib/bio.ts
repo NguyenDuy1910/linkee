@@ -30,6 +30,11 @@ const RESERVED = [
   "favicon.ico",
   "robots.txt",
   "sitemap.xml",
+  "linkee",
+  "data-deletion",
+  "welcome",
+  "oauth",
+  "join",
 ] as const;
 
 export const RESERVED_SLUGS: Readonly<Record<string, true>> = Object.fromEntries(RESERVED.map((s) => [s, true]));
@@ -196,21 +201,26 @@ export function parseStoredSocialLinks(value: unknown): SocialLink[] {
 
 // ───────────────────────────── Themes ─────────────────────────────
 
+/** Creator page fonts (Design → Font). CSS variables come from next/font in app/layout.tsx; `scale` evens out optical size. */
 export const FONTS = [
-  { id: "sans", label: "Sans", stack: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif' },
-  { id: "serif", label: "Serif", stack: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif' },
-  { id: "mono", label: "Mono", stack: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace' },
-  { id: "rounded", label: "Rounded", stack: 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", system-ui, sans-serif' },
+  { id: "sans", label: "Sans", stack: "var(--font-page-sans), ui-sans-serif, system-ui, sans-serif", scale: 1 },
+  { id: "serif", label: "Serif", stack: "var(--font-page-serif), ui-serif, Georgia, serif", scale: 1 },
+  { id: "mono", label: "Mono", stack: "var(--font-page-mono), ui-monospace, Menlo, monospace", scale: 0.92 },
+  { id: "rounded", label: "Rounded", stack: "var(--font-page-rounded), ui-rounded, system-ui, sans-serif", scale: 1 },
+  { id: "display", label: "Display", stack: "var(--font-page-display), system-ui, sans-serif", scale: 1 },
+  { id: "script", label: "Script", stack: 'var(--font-page-script), "Segoe Script", cursive', scale: 1.3 },
 ] as const;
 export type ThemeFont = (typeof FONTS)[number]["id"];
 
+/** Corners (theme.buttonShape), in display order. */
 export const BUTTON_SHAPES = [
+  { id: "square", label: "Square", radius: "4px" },
   { id: "rounded", label: "Rounded", radius: "14px" },
   { id: "pill", label: "Pill", radius: "9999px" },
-  { id: "square", label: "Square", radius: "4px" },
 ] as const;
 export type ButtonShape = (typeof BUTTON_SHAPES)[number]["id"];
 
+/** Button style (theme.buttonFill). */
 export const BUTTON_FILLS = [
   { id: "solid", label: "Solid" },
   { id: "outline", label: "Outline" },
@@ -218,12 +228,12 @@ export const BUTTON_FILLS = [
 ] as const;
 export type ButtonFill = (typeof BUTTON_FILLS)[number]["id"];
 
-export interface ThemePreset {
+export interface Template {
   id: string;
   label: string;
-  /** CSS background (solid color or gradient). */
+  /** CSS background (solid color or gradient) under the art. */
   background: string;
-  /** Representative solid color of the background (used for contrast + browser chrome). */
+  /** Representative solid color of the background (contrast, chrome tint). */
   baseColor: string;
   text: string;
   muted: string;
@@ -231,73 +241,113 @@ export interface ThemePreset {
   accent: string;
   /** Text color on the solid button. */
   accentText: string;
+  /** Button edge / hard shadow, while the template's own colors are in use. */
+  btnBorder?: string;
+  btnShadow?: string;
+  font: ThemeFont;
+  shape: ButtonShape;
+  fill: ButtonFill;
+  /** Generated background art (SVG data URI). */
+  art?: string;
 }
 
-export const THEME_PRESETS = [
-  {
-    id: "minimal",
-    label: "Minimal",
-    background: "#fafafa",
-    baseColor: "#fafafa",
-    text: "#18181b",
-    muted: "#52525b",
-    accent: "#18181b",
-    accentText: "#ffffff",
+// Generated template art (no stock images): 375×812 SVGs, deterministic.
+const tplArt = (body: string, defs = "") =>
+  "data:image/svg+xml;charset=utf-8," +
+  encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 375 812" preserveAspectRatio="xMidYMid slice"><defs>${defs}</defs>${body}</svg>`);
+const rand = (seed: number) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const glow = (id: string, cx: number, cy: number, r: number, color: string, o: number) =>
+  `<radialGradient id="${id}" cx="${cx}" cy="${cy}" r="${r}"><stop offset="0" stop-color="${color}" stop-opacity="${o}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`;
+const flower = (x: number, y: number, r: number, c: string) =>
+  `${[0, 72, 144, 216, 288].map((a) => `<circle cx="${(x + Math.cos((a * Math.PI) / 180) * r * 0.9).toFixed(1)}" cy="${(y + Math.sin((a * Math.PI) / 180) * r * 0.9).toFixed(1)}" r="${(r * 0.62).toFixed(1)}" fill="${c}"/>`).join("")}<circle cx="${x}" cy="${y}" r="${(r * 0.45).toFixed(1)}" fill="#ffd166"/>`;
+const times = (n: number) => Array.from({ length: n }, (_, i) => i);
+const ART: Record<string, () => string> = {
+  midnight: () => {
+    const r = rand(7);
+    return tplArt(
+      `<rect width="375" height="812" fill="url(#a)"/><rect width="375" height="812" fill="url(#b)"/>${times(46).map(() => `<circle cx="${(r() * 375).toFixed(1)}" cy="${(r() * 812).toFixed(1)}" r="${(0.5 + r() * 1.3).toFixed(2)}" fill="#fff" opacity="${(0.25 + r() * 0.6).toFixed(2)}"/>`).join("")}<circle cx="306" cy="92" r="24" fill="#f4f5fb" opacity=".92"/><circle cx="317" cy="84" r="22" fill="#0d1226"/>`,
+      glow("a", 0.85, 0.06, 0.6, "#7c6cff", 0.55) + glow("b", 0.08, 0.95, 0.6, "#22d3ee", 0.28),
+    );
   },
-  {
-    id: "midnight",
-    label: "Midnight",
-    background: "linear-gradient(180deg, #0b1020 0%, #151b33 100%)",
-    baseColor: "#10152a",
-    text: "#f4f5fb",
-    muted: "#a7adc6",
-    accent: "#f4f5fb",
-    accentText: "#10152a",
+  sunset: () =>
+    tplArt(
+      `<ellipse cx="78" cy="118" rx="72" ry="13" fill="#fff" opacity=".32"/><ellipse cx="300" cy="176" rx="58" ry="10" fill="#fff" opacity=".26"/><circle cx="187" cy="770" r="168" fill="url(#s)" mask="url(#m)" opacity=".92"/><path d="M0 812V704l64-34 58 26 82-66 70 48 101-38v172z" fill="#b84a78" opacity=".5"/>`,
+      `<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset="1" stop-color="#ff9f6b"/></linearGradient><mask id="m"><rect width="375" height="812" fill="#fff"/>${[[668, 5], [690, 7], [712, 9], [736, 11]].map(([y, h]) => `<rect y="${y}" width="375" height="${h}" fill="#000"/>`).join("")}</mask>`,
+    ),
+  forest: () => {
+    const r = rand(11);
+    return tplArt(
+      `<g fill="#21463c"><ellipse cx="338" cy="36" rx="78" ry="22" transform="rotate(-32 338 36)"/><ellipse cx="300" cy="-6" rx="60" ry="18" transform="rotate(-12 300 -6)"/><ellipse cx="18" cy="96" rx="62" ry="17" transform="rotate(38 18 96)"/></g><path d="M0 688c90-48 170-30 240 10s110 20 135-8V812H0z" fill="#1f4038"/><path d="M0 742c100-40 200 20 375-12V812H0z" fill="#29513f"/>${times(14).map(() => `<circle cx="${(r() * 375).toFixed(1)}" cy="${(160 + r() * 480).toFixed(1)}" r="${(1 + r() * 1.6).toFixed(2)}" fill="#e8f5c8" opacity="${(0.2 + r() * 0.4).toFixed(2)}"/>`).join("")}`,
+    );
   },
-  {
-    id: "sunset",
-    label: "Sunset",
-    background: "linear-gradient(160deg, #ffb88c 0%, #ff8a7a 45%, #de6fa1 100%)",
-    baseColor: "#ff8a7a",
-    text: "#2a0f1c",
-    muted: "#5b2a3d",
-    accent: "#2a0f1c",
-    accentText: "#fff4ef",
+  lavender: () =>
+    tplArt(
+      `<rect width="375" height="812" fill="url(#a)"/><rect width="375" height="812" fill="url(#b)"/><rect width="375" height="812" fill="url(#c)"/>`,
+      glow("a", 0.05, 0.12, 0.55, "#ffbfe0", 0.75) + glow("b", 0.95, 0.88, 0.6, "#b4ceff", 0.8) + glow("c", 0.92, 0.08, 0.4, "#c8b4ff", 0.6),
+    ),
+  sand: () =>
+    tplArt(
+      `<circle cx="298" cy="118" r="58" fill="#e9c69c" opacity=".55"/><path d="M-24 812V646a112 112 0 0 1 224 0v166z" fill="#e8dbc8"/><path d="M252 812V706a68 68 0 0 1 136 0v106" fill="none" stroke="#d6c2a6" stroke-width="3"/><path d="M0 768q190-62 375 0v44H0z" fill="#e2d1b9"/>`,
+    ),
+  ocean: () =>
+    tplArt(
+      `<rect width="375" height="812" fill="url(#a)"/>${times(9).map((i) => `<path d="M-20 ${560 + i * 30}q47-16 94 0t94 0t94 0t94 0t94 0" fill="none" stroke="#fff" stroke-width="2" opacity="${(0.06 + i * 0.02).toFixed(2)}"/>`).join("")}${[[48, 140, 9], [70, 176, 5], [318, 250, 7], [300, 286, 4]].map(([x, y, rr]) => `<circle cx="${x}" cy="${y}" r="${rr}" fill="none" stroke="#fff" stroke-width="1.5" opacity=".3"/>`).join("")}`,
+      glow("a", 0.5, 0, 0.7, "#7fdcff", 0.35),
+    ),
+  pop: () =>
+    tplArt(
+      `${times(64).map((i) => { const c = i % 8, row = Math.floor(i / 8); const rr = Math.max(0.6, 4.2 - (c + row) * 0.3); return `<circle cx="${375 - 14 - c * 16}" cy="${18 + row * 16}" r="${rr.toFixed(2)}" fill="#111"/>`; }).join("")}<path d="M44 92l9 19 21 3-15 15 4 21-19-10-19 10 4-21-15-15 21-3z" fill="#ff5ca8" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/><path d="M-10 752q25-30 50 0t50 0t50 0t50 0" fill="none" stroke="#ff5ca8" stroke-width="10" stroke-linecap="round"/><circle cx="332" cy="764" r="42" fill="#4d7cff" stroke="#111" stroke-width="3"/>`,
+    ),
+  bloom: () =>
+    tplArt(
+      `<g fill="#8cc49a" opacity=".8"><ellipse cx="86" cy="104" rx="20" ry="8" transform="rotate(-30 86 104)"/><ellipse cx="262" cy="760" rx="22" ry="9" transform="rotate(25 262 760)"/><ellipse cx="96" cy="748" rx="18" ry="7" transform="rotate(-40 96 748)"/></g>${flower(42, 70, 26, "#ff9fbe")}${flower(330, 128, 18, "#ffb3c9")}${flower(302, 742, 34, "#ff8fb3")}${flower(58, 776, 20, "#ffc2d4")}${flower(352, 34, 12, "#ff8fb3")}`,
+    ),
+  terrazzo: () => {
+    const r = rand(23);
+    const C = ["#e07a5f", "#81b29a", "#f2cc8f", "#3d405b", "#c9ada7"];
+    return tplArt(
+      times(80)
+        .map(() => {
+          const x = r() * 375, y = r() * 812, s = 3 + r() * 8;
+          const pts = [0, 1, 2, 3].map((k) => { const a = k * 1.57 + r() * 1.2; const d = s * (0.6 + r() * 0.6); return `${(x + Math.cos(a) * d).toFixed(1)},${(y + Math.sin(a) * d).toFixed(1)}`; }).join(" ");
+          return `<polygon points="${pts}" fill="${C[Math.floor(r() * C.length)]}" opacity=".75"/>`;
+        })
+        .join(""),
+    );
   },
-  {
-    id: "forest",
-    label: "Forest",
-    background: "#16302b",
-    baseColor: "#16302b",
-    text: "#eef5ef",
-    muted: "#a9c2b4",
-    accent: "#d9ead3",
-    accentText: "#16302b",
-  },
-  {
-    id: "lavender",
-    label: "Lavender",
-    background: "linear-gradient(180deg, #f3efff 0%, #e6defc 100%)",
-    baseColor: "#ece6fe",
-    text: "#2b2045",
-    muted: "#5f5480",
-    accent: "#5b45c9",
-    accentText: "#ffffff",
-  },
-  {
-    id: "sand",
-    label: "Sand",
-    background: "#f3ece1",
-    baseColor: "#f3ece1",
-    text: "#3b2f24",
-    muted: "#6e5e4e",
-    accent: "#3b2f24",
-    accentText: "#f8f3ea",
-  },
-] as const satisfies readonly ThemePreset[];
+};
 
-export type ThemePresetId = (typeof THEME_PRESETS)[number]["id"];
-const PRESET_IDS = THEME_PRESETS.map((p) => p.id) as [ThemePresetId, ...ThemePresetId[]];
+const TEMPLATE_BASE = [
+  { id: "minimal", label: "Minimal", background: "#fafafa", baseColor: "#fafafa", text: "#18181b", muted: "#52525b", accent: "#18181b", accentText: "#ffffff", font: "sans", shape: "rounded", fill: "solid" },
+  { id: "midnight", label: "Midnight", background: "linear-gradient(180deg, #0b1020 0%, #151b33 100%)", baseColor: "#10152a", text: "#f4f5fb", muted: "#a7adc6", accent: "#f4f5fb", accentText: "#10152a", font: "display", shape: "pill", fill: "outline" },
+  { id: "sunset", label: "Sunset", background: "linear-gradient(160deg, #ffb88c 0%, #ff8a7a 45%, #de6fa1 100%)", baseColor: "#ff8a7a", text: "#2a0f1c", muted: "#5b2a3d", accent: "#2a0f1c", accentText: "#fff4ef", font: "display", shape: "pill", fill: "solid" },
+  { id: "forest", label: "Forest", background: "#16302b", baseColor: "#16302b", text: "#eef5ef", muted: "#a9c2b4", accent: "#d9ead3", accentText: "#16302b", font: "serif", shape: "rounded", fill: "soft" },
+  { id: "lavender", label: "Lavender", background: "linear-gradient(180deg, #f3efff 0%, #e6defc 100%)", baseColor: "#ece6fe", text: "#2b2045", muted: "#5f5480", accent: "#5b45c9", accentText: "#ffffff", font: "rounded", shape: "pill", fill: "solid" },
+  { id: "sand", label: "Sand", background: "#f3ece1", baseColor: "#f3ece1", text: "#3b2f24", muted: "#6e5e4e", accent: "#3b2f24", accentText: "#f8f3ea", font: "serif", shape: "pill", fill: "solid" },
+  { id: "ocean", label: "Ocean", background: "linear-gradient(180deg, #063a5b 0%, #0a7ea4 100%)", baseColor: "#0b5c80", text: "#f0f9ff", muted: "#b5dcef", accent: "#ffffff", accentText: "#063a5b", font: "sans", shape: "rounded", fill: "solid" },
+  { id: "pop", label: "Pop", background: "#ffd84d", baseColor: "#ffd84d", text: "#111111", muted: "#3d3a2a", accent: "#ffffff", accentText: "#111111", btnBorder: "#111111", btnShadow: "4px 4px 0 #111111", font: "display", shape: "square", fill: "solid" },
+  { id: "bloom", label: "Bloom", background: "linear-gradient(180deg, #ffeef3 0%, #ffd3df 100%)", baseColor: "#ffe4ec", text: "#4a1530", muted: "#7d4560", accent: "#d63f7a", accentText: "#ffffff", font: "script", shape: "pill", fill: "solid" },
+  { id: "terrazzo", label: "Terrazzo", background: "#f6f1ea", baseColor: "#f6f1ea", text: "#2d2a26", muted: "#6b645b", accent: "#2d2a26", accentText: "#f6f1ea", btnShadow: "3px 3px 0 #e07a5f", font: "mono", shape: "square", fill: "outline" },
+] as const satisfies readonly Template[];
+
+export type TemplateId = (typeof TEMPLATE_BASE)[number]["id"];
+
+/** Templates (Design → Template): each a complete look with its own art, font, corners and button style. */
+export const THEMES: readonly (Template & { id: TemplateId })[] = TEMPLATE_BASE.map((t) => (ART[t.id] ? { ...t, art: ART[t.id]() } : t));
+const TEMPLATE_IDS = TEMPLATE_BASE.map((t) => t.id) as [TemplateId, ...TemplateId[]];
+
+/** Design → Background swatches. */
+export const BACKGROUND_SOLIDS = ["#ffffff", "#f4f4f5", "#f3ece1", "#fef3c7", "#fde2e4", "#fbcfe8", "#ede9fe", "#dbeafe", "#dcfce7", "#ccfbf1", "#18181b", "#1e293b", "#16302b", "#3b0764", "#7c2d12"] as const;
+export const BACKGROUND_GRADIENTS = [
+  "linear-gradient(160deg, #ffb88c 0%, #de6fa1 100%)",
+  "linear-gradient(180deg, #f3efff 0%, #e6defc 100%)",
+  "linear-gradient(160deg, #a1c4fd 0%, #c2e9fb 100%)",
+  "linear-gradient(160deg, #d4fc79 0%, #96e6a1 100%)",
+  "linear-gradient(160deg, #f6d365 0%, #fda085 100%)",
+  "linear-gradient(160deg, #fbc2eb 0%, #a6c1ee 100%)",
+  "linear-gradient(180deg, #0b1020 0%, #151b33 100%)",
+  "linear-gradient(160deg, #434343 0%, #000000 100%)",
+] as const;
 
 const hexColor = z
   .string()
@@ -306,20 +356,31 @@ const hexColor = z
   .transform((v) => v.toLowerCase());
 
 export const themeSchema = z.object({
-  preset: z.enum(PRESET_IDS).default("minimal"),
+  preset: z.enum(TEMPLATE_IDS).default("minimal"),
   font: z.enum(FONTS.map((f) => f.id) as [ThemeFont, ...ThemeFont[]]).default("sans"),
   buttonShape: z.enum(BUTTON_SHAPES.map((s) => s.id) as [ButtonShape, ...ButtonShape[]]).default("rounded"),
   buttonFill: z.enum(BUTTON_FILLS.map((f) => f.id) as [ButtonFill, ...ButtonFill[]]).default("solid"),
-  background: hexColor.optional(),
+  /** Custom background: a hex color or one of BACKGROUND_GRADIENTS (replaces the template's background and art). */
+  background: z.union([hexColor, z.enum(BACKGROUND_GRADIENTS)]).optional(),
   text: hexColor.optional(),
   accent: hexColor.optional(),
 });
 
 export type Theme = z.output<typeof themeSchema>;
 
-export const DEFAULT_THEME: Theme = { preset: "minimal", font: "sans", buttonShape: "rounded", buttonFill: "solid" };
+export function getTemplate(id: string): Template {
+  return THEMES.find((t) => t.id === id) ?? THEMES[0];
+}
 
-/** Stored JSON → valid theme (falls back to defaults field-by-field where possible). */
+/** A template's complete look, as stored in page.theme (picking a template also sets its font, corners and button style). */
+export function lookTheme(id: string): Theme {
+  const t = THEMES.find((x) => x.id === id) ?? THEMES[0];
+  return { preset: t.id, font: t.font, buttonShape: t.shape, buttonFill: t.fill };
+}
+
+export const DEFAULT_THEME: Theme = lookTheme("minimal");
+
+/** Stored JSON → valid theme (falls back to defaults where invalid). */
 export function parseStoredTheme(value: unknown): Theme {
   const parsed = themeSchema.safeParse(value ?? {});
   return parsed.success ? parsed.data : DEFAULT_THEME;
@@ -348,54 +409,94 @@ export function contrastRatio(a: string, b: string): number {
 
 /** Near-black or white, whichever reads better on `background`. */
 export function readableTextOn(background: string): string {
-  return contrastRatio(background, "#111111") >= contrastRatio(background, "#ffffff") ? "#111111" : "#ffffff";
+  return contrastRatio(background, "#18181b") >= contrastRatio(background, "#ffffff") ? "#18181b" : "#ffffff";
 }
 
 export interface ResolvedTheme {
+  /** CSS background (template art over its background, or the custom background). */
   background: string;
   baseColor: string;
   text: string;
   muted: string;
+  radius: string;
   fontFamily: string;
+  fontScale: number;
   isDark: boolean;
-  button: { background: string; color: string; border: string; radius: string };
+  button: { background: string; color: string; border: string; shadow: string | null };
 }
 
-export function getPreset(id: string): ThemePreset {
-  return THEME_PRESETS.find((p) => p.id === id) ?? THEME_PRESETS[0];
-}
-
-/** Merges preset + overrides into concrete CSS values, keeping text readable. */
+/** Merges template + overrides into concrete CSS values, keeping text readable. */
 export function resolveTheme(theme: Theme): ResolvedTheme {
-  const preset = getPreset(theme.preset);
-  const baseColor = theme.background ?? preset.baseColor;
-  const background = theme.background ?? preset.background;
-
-  // A custom background without a custom text color gets an automatically readable text color.
-  let text: string = theme.text ?? preset.text;
-  if (!theme.text && theme.background && contrastRatio(baseColor, text) < 4.5) text = readableTextOn(baseColor);
-  const muted = theme.text || text !== preset.text ? `color-mix(in srgb, ${text} 72%, ${baseColor})` : preset.muted;
-
-  const accent = theme.accent ?? (text !== preset.text ? text : preset.accent);
-  const accentText = theme.accent || accent !== preset.accent ? readableTextOn(accent) : preset.accentText;
-  const radius = BUTTON_SHAPES.find((s) => s.id === theme.buttonShape)?.radius ?? BUTTON_SHAPES[0].radius;
-
+  const p = getTemplate(theme.preset);
+  // A gradient background reads its first stop as the base color.
+  const baseColor = theme.background ? (/#[0-9a-f]{6}/i.exec(theme.background)?.[0] ?? p.baseColor) : p.baseColor;
+  // A template's artwork sits over its own background; a custom background replaces both.
+  const background = theme.background ?? (p.art ? `url("${p.art}") center top / cover no-repeat, ${p.background}` : p.background);
+  let text = theme.text ?? p.text;
+  if (!theme.text && theme.background) text = readableTextOn(baseColor);
+  const muted = theme.text || text !== p.text ? `color-mix(in srgb, ${text} 72%, ${baseColor})` : p.muted;
+  const accent = theme.accent ?? (text !== p.text ? text : p.accent);
+  const accentText = theme.accent || accent !== p.accent ? readableTextOn(accent) : p.accentText;
+  const radius = BUTTON_SHAPES.find((s) => s.id === theme.buttonShape)?.radius ?? "14px";
+  // While the template's own colors are in use, its button details (edge, hard shadow) apply too.
+  const own = accent === p.accent;
+  const edge = own && p.btnBorder ? p.btnBorder : accent;
+  const shadow = own && p.btnShadow ? p.btnShadow : null;
   const button =
     theme.buttonFill === "outline"
-      ? { background: "transparent", color: text, border: accent, radius }
+      ? { background: "transparent", color: text, border: edge, shadow }
       : theme.buttonFill === "soft"
-        ? { background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: text, border: "transparent", radius }
-        : { background: accent, color: accentText, border: accent, radius };
+        ? { background: `color-mix(in srgb, ${accent} 14%, transparent)`, color: text, border: "transparent", shadow: null }
+        : { background: accent, color: accentText, border: edge, shadow };
+  const font = FONTS.find((f) => f.id === theme.font) ?? FONTS[0];
+  return { background, baseColor, text, muted, radius, fontFamily: font.stack, fontScale: font.scale, isDark: luminance(baseColor) < 0.35, button };
+}
 
+/** CSS custom properties the bio page styles read (`--bio-*`). */
+export function themeVars(theme: Theme): Record<string, string> {
+  const t = resolveTheme(theme);
   return {
-    background,
-    baseColor,
-    text,
-    muted,
-    fontFamily: FONTS.find((f) => f.id === theme.font)?.stack ?? FONTS[0].stack,
-    isDark: luminance(baseColor) < 0.35,
-    button,
+    "--bio-bg": t.background,
+    "--bio-base": t.baseColor,
+    "--bio-text": t.text,
+    "--bio-muted": t.muted,
+    "--bio-radius": t.radius,
+    "--bio-btn-bg": t.button.background,
+    "--bio-btn-text": t.button.color,
+    "--bio-btn-border": t.button.border,
+    "--bio-font": t.fontFamily,
+    "--bio-font-scale": String(t.fontScale),
+    ...(t.button.shadow ? { "--bio-btn-shadow": t.button.shadow } : {}),
   };
+}
+
+// ───────────────────────────── Link entry (My Page inline editors) ─────────────────────────────
+
+/** Validates what was typed in a link URL field: the stored URL, or the inline error to show. */
+export function checkLinkUrl(input: string): { url: string } | { error: string } {
+  const value = input.trim();
+  if (!value) return { error: "Add a URL" };
+  if (/^mailto:|@/i.test(value) && !value.includes("/")) {
+    const url = normalizeEmailLink(value);
+    return url ? { url } : { error: "That email doesn't look right" };
+  }
+  const url = normalizeUrl(value);
+  return url ? { url } : { error: "Enter a full address, like yoursite.com" };
+}
+
+/** A stored URL as people type it: no scheme, no trailing slash. */
+export function displayUrl(url: string): string {
+  return url.replace(/^https?:\/\//i, "").replace(/^mailto:/i, "").replace(/\/$/, "");
+}
+
+/** A title for a pasted link, from its address ("youtube.com/…" → "YouTube"). */
+export function titleFromUrl(url: string): string {
+  const host = displayUrl(url).split(/[/?#]/)[0].replace(/^www\./, "");
+  const known: Record<string, string> = { "youtube.com": "YouTube", "youtu.be": "YouTube", "instagram.com": "Instagram", "tiktok.com": "TikTok", "substack.com": "Newsletter", "spotify.com": "Spotify", "etsy.com": "Etsy shop", "patreon.com": "Patreon" };
+  for (const [k, v] of Object.entries(known)) if (host.endsWith(k)) return v;
+  if (host.includes("@")) return "Email";
+  const word = host.split(".").slice(-2, -1)[0] || host;
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
 // ───────────────────────────── Editor payload ─────────────────────────────

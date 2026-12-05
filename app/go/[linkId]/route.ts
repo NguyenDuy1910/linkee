@@ -1,26 +1,16 @@
 import { NextResponse } from "next/server";
-import { isSafeLinkUrl } from "@/lib/bio";
-import { db } from "@/lib/db";
+import { isCountableVisit, recordClick } from "@/lib/data/pages";
+import { getCurrentUser } from "@/lib/data/session";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
-/** Counts a click on an active link of a published page, then 302s to its stored URL. */
-export async function GET(_request: Request, { params }: RouteContext<"/go/[linkId]">) {
+/** Counts a click on a visible link of a public page (people only, not bots/prefetch/the owner), then 302s to its URL. */
+export async function GET(request: Request, { params }: RouteContext<"/go/[linkId]">) {
   const { linkId } = await params;
-  if (!linkId || linkId.length > 64) return notFound();
-
-  // Single conditional UPDATE: atomic increment, only for active links on published pages.
-  const updated = await db.bioLink.updateManyAndReturn({
-    where: { id: linkId, isActive: true, page: { published: true } },
-    data: { clicks: { increment: 1 } },
-    select: { url: true },
-  });
-  const url = updated[0]?.url;
-  if (!url || !isSafeLinkUrl(url)) return notFound();
-
+  const viewer = await getCurrentUser();
+  const url = linkId && linkId.length <= 64 ? await recordClick(linkId, isCountableVisit(request.headers), viewer?.id ?? null) : null;
+  if (!url) {
+    return new NextResponse("Link not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...NO_STORE } });
+  }
   return new NextResponse(null, { status: 302, headers: { Location: url, ...NO_STORE } });
-}
-
-function notFound() {
-  return new NextResponse("Link not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...NO_STORE } });
 }

@@ -1,20 +1,30 @@
 import type { Metadata } from "next";
+import NextLink from "next/link";
 import { redirect } from "next/navigation";
-import { LoginForm } from "@/app/login/login-form";
-import { AuthCard } from "@/components/marketing/auth-card";
-import { getCurrentUser } from "@/lib/session";
+import { AuthShell, ProviderButtons } from "@/components/auth/auth-shell";
+import { LoginForm } from "@/components/auth/login-form";
+import { signInProviders } from "@/lib/data/accounts";
+import { getCurrentUser } from "@/lib/data/session";
 
-export const metadata: Metadata = { title: "Log in", alternates: { canonical: "/login" } };
+export const metadata: Metadata = { title: { absolute: "Log in — Linkee" }, alternates: { canonical: "/login" } };
 
 export default async function LoginPage() {
-  if (await getCurrentUser()) redirect("/dashboard");
+  if (await getCurrentUser()) redirect("/dashboard/my-page");
+  const providers = signInProviders();
   return (
-    <AuthCard
-      title="Welcome back"
-      description="Log in to manage your page, comments and posts."
-      footer={{ text: "New to Linkee?", href: "/signup", label: "Create your page" }}
+    <AuthShell
+      foot={
+        <>
+          New to Linkee? <NextLink href="/signup">Sign up</NextLink>
+        </>
+      }
     >
-      <LoginForm />
-    </AuthCard>
+      <div>
+        <h1 className="lk-h1">Welcome back</h1>
+        <p className="lk-sub">Log in to edit your page and answer comments.</p>
+      </div>
+      <ProviderButtons intent="login" google={providers.google} instagram={providers.instagram} />
+      <LoginForm initialEmail="" />
+    </AuthShell>
   );
 }
