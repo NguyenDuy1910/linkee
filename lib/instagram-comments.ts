@@ -20,7 +20,8 @@ import { getAccessToken, noteProviderError, ReconnectRequiredError } from "@/lib
  * what was sent on the conversation.
  */
 
-const SYNC_MEDIA_LIMIT = 10;
+/** Posts pulled into Linkee per sync (newest first, with or without comments); older posts arrive with their next comment. */
+const SYNC_POST_LIMIT = 5;
 const SYNC_COMMENTS_PER_MEDIA = 50;
 /** Longer than the job worker's stale-lock recovery (10 min) so a crashed send is never repeated early. */
 const SEND_LOCK_MS = 15 * 60_000;
@@ -39,10 +40,10 @@ export interface MediaComments {
   comments: InstagramApiComment[];
 }
 
-/** The latest posts and their comments (threads flattened). Throws Meta / reconnect errors. */
-export async function fetchRecentComments(account: SocialAccount): Promise<MediaComments[]> {
+/** The latest posts (newest first) and their comments (threads flattened). Throws Meta / reconnect errors. */
+export async function fetchRecentPosts(account: SocialAccount): Promise<MediaComments[]> {
   const token = await getAccessToken(account);
-  const media = await listRecentMedia(account.providerAccountId, token, SYNC_MEDIA_LIMIT);
+  const media = await listRecentMedia(account.providerAccountId, token, SYNC_POST_LIMIT);
   return Promise.all(media.map(async (m) => ({ media: m, comments: await listMediaComments(m.id, token, SYNC_COMMENTS_PER_MEDIA) })));
 }
 
