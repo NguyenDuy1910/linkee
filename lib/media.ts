@@ -1,7 +1,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
@@ -11,12 +12,13 @@ import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { Prisma, type MediaAsset, type Plan } from "@/lib/generated/prisma/client";
 import type { MediaItem } from "@/lib/data/types";
+import { deleteObject, putObjectFromFile } from "@/lib/storage";
 
 /**
- * Uploaded media lives on a local disk volume (MEDIA_DIR) with metadata in Postgres.
- * Single-host only: back the volume up and do not run multiple app hosts without
- * shared storage. Files are publicly reachable by unguessable key at /media/<key>
- * because Meta fetches publishing media from a public HTTPS URL.
+ * Uploaded media lives in S3-compatible object storage (lib/storage.ts) with metadata in
+ * Postgres. Files are publicly reachable by unguessable key at /media/<key> because Meta
+ * fetches publishing media from a public HTTPS URL. An upload is checked and processed in a
+ * temporary file first, so only finished files ever reach the bucket.
  */
 
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
@@ -38,10 +40,6 @@ export class MediaError extends Error {
   }
 }
 
-export function mediaRoot(): string {
-  return path.resolve(env().MEDIA_DIR);
-}
-
 /** Absolute public URL (what Meta downloads). */
 export function publicMediaUrl(storageKey: string): string {
   return `${env().APP_URL}/media/${storageKey}`;
@@ -60,15 +58,10 @@ export function toMediaItem(asset: MediaAsset): MediaItem {
   };
 }
 
-export function filePathFor(storageKey: string): string {
-  if (!STORAGE_KEY_PATTERN.test(storageKey)) throw new MediaError("Invalid media key", 404);
-  return path.join(mediaRoot(), storageKey);
-}
-
 /**
- * Streams the request body to disk with a hard byte cap (no full buffering), validates
- * the real file signature, normalizes images to EXIF-stripped JPEG (Instagram only accepts
- * JPEG), and records a MediaAsset.
+ * Streams the request body to a temporary file with a hard byte cap (no full buffering),
+ * validates the real file signature, normalizes images to EXIF-stripped JPEG (Instagram only
+ * accepts JPEG), stores the result in object storage and records a MediaAsset.
  */
 export async function saveUpload(opts: {
   userId: string;
@@ -93,9 +86,10 @@ export async function saveUpload(opts: {
   const id = randomBytes(16).toString("hex");
   const ext = isImage ? "jpg" : type === "video/quicktime" ? "mov" : "mp4";
   const storageKey = `${id.slice(0, 2)}/${id}.${ext}`;
-  const finalPath = path.join(mediaRoot(), storageKey);
-  const tmpPath = `${finalPath}.upload`;
-  await mkdir(path.dirname(finalPath), { recursive: true });
+  const workDir = await mkdtemp(path.join(tmpdir(), "linkee-upload-"));
+  const tmpPath = path.join(workDir, "upload");
+  let finalPath = path.join(workDir, `final.${ext}`);
+  const mimeType = isImage ? "image/jpeg" : type;
 
   let received = 0;
   let head = Buffer.alloc(0);
@@ -129,32 +123,38 @@ export async function saveUpload(opts: {
       width = out.width;
       height = out.height;
       sizeBytes = out.size;
-      await rm(tmpPath, { force: true });
       if (sizeBytes > MAX_IMAGE_BYTES) throw new MediaError("Image is too large after processing. Try a smaller image.", 413);
     } else {
-      await rename(tmpPath, finalPath);
+      finalPath = tmpPath;
     }
 
-    return await db.mediaAsset.create({
-      data: {
-        userId: opts.userId,
-        kind: isImage ? "IMAGE" : "VIDEO",
-        mimeType: isImage ? "image/jpeg" : type,
-        sizeBytes,
-        width,
-        height,
-        storageKey,
-        originalName: opts.originalName?.slice(0, 200),
-      },
-    });
+    await putObjectFromFile(storageKey, finalPath, { contentType: mimeType, size: sizeBytes });
+    try {
+      return await db.mediaAsset.create({
+        data: {
+          userId: opts.userId,
+          kind: isImage ? "IMAGE" : "VIDEO",
+          mimeType,
+          sizeBytes,
+          width,
+          height,
+          storageKey,
+          originalName: opts.originalName?.slice(0, 200),
+        },
+      });
+    } catch (err) {
+      // No row points at the object, so the media cleanup would never find it.
+      await deleteObject(storageKey).catch(() => {});
+      throw err;
+    }
   } catch (err) {
-    await rm(tmpPath, { force: true });
-    await rm(finalPath, { force: true });
     if (err instanceof MediaError) throw err;
     if (err instanceof Error && /unsupported image format|Input file/i.test(err.message)) {
       throw new MediaError("This image could not be read. Try a different file.", 415);
     }
     throw err;
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
   }
 }
 
@@ -174,10 +174,10 @@ function matchesSignature(type: string, head: Buffer): boolean {
   }
 }
 
-/** Deletes the file and row. Caller must have verified ownership. */
+/** Deletes the row, then the file. Caller must have verified ownership. */
 export async function deleteMediaAsset(asset: Pick<MediaAsset, "id" | "storageKey">): Promise<void> {
   await db.mediaAsset.delete({ where: { id: asset.id } });
-  await rm(filePathFor(asset.storageKey), { force: true });
+  await deleteObject(asset.storageKey);
 }
 
 /**
@@ -211,8 +211,4 @@ export async function handleMediaCleanup(): Promise<void> {
     removed++;
   }
   if (removed) console.info(`[media] removed ${removed} orphaned uploads`);
-}
-
-export async function fileSize(storageKey: string): Promise<number> {
-  return (await stat(filePathFor(storageKey))).size;
 }

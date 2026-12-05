@@ -5,7 +5,7 @@
 ```bash
 npm ci
 cp .env.example .env               # fill AUTH_SECRET + TOKEN_ENCRYPTION_KEY (openssl rand -base64 32)
-docker compose up -d db            # Postgres 16 on POSTGRES_PORT (default 5432)
+docker compose up -d              # Postgres on POSTGRES_PORT (5432) + RustFS (S3) on S3_PORT (9002)
 npm run db:migrate                 # prisma migrate deploy
 npm run dev                        # http://localhost:3000 (also starts the job worker)
 ```
@@ -19,7 +19,8 @@ npm run dev                        # http://localhost:3000 (also starts the job 
   (e.g. `cloudflared tunnel --url http://localhost:3000`) and set `APP_URL` to it.
 - Code map: the UI only talks to `lib/data/*` (domain types in `lib/data/types.ts`) and Server
   Functions in `app/actions/*`. `lib/data/*` is the backend facade over Prisma (`lib/db.ts`), Meta
-  (`lib/social/*`), OpenAI (`lib/ai/*`), media on disk (`lib/media.ts`) and the Postgres job
+  (`lib/social/*`), OpenAI (`lib/ai/*`), uploads in S3-compatible storage (`lib/media.ts`,
+  `lib/storage.ts`; RustFS) and the Postgres job
   queue (`lib/jobs.ts`, `lib/worker.ts`, started from `instrumentation.ts`).
 - The approved UX spec is `ux_preview/` (open `ux_preview/ux-preview.html`).
 

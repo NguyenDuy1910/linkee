@@ -442,7 +442,7 @@ model MediaAsset {
   sizeBytes    Int
   width        Int?
   height       Int?
-  /// Unguessable relative path under MEDIA_DIR; also the public URL path segment.
+  /// Unguessable object key in the S3 bucket (S3_BUCKET); also the public URL path segment.
   storageKey   String    @unique
   originalName String?
   createdAt    DateTime  @default(now())

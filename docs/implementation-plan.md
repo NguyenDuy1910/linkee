@@ -54,8 +54,10 @@ Nothing to reuse in-repo. Reused from the ecosystem instead of hand-rolling:
   `max_tokens`, reasoning disabled by default, per-minute + daily quotas from plan.
 - **Entitlements:** `User.plan` (`FREE`/`PRO`). PRO unlocks AI and publishing. No payment
   gateway (none existed); `scripts/set-plan.ts` flips plans for operators.
-- **Media:** local disk (`MEDIA_DIR`, Docker volume) + `MediaAsset` rows; public
-  capability URLs `/media/<random key>` that Meta can fetch over HTTPS.
+- **Media:** S3-compatible object storage (RustFS: the homelab's `stacks/rustfs`, bucket
+  `linkee`; a local container in dev) + `MediaAsset` rows. The bucket is private; public
+  capability URLs `/media/<random key>` stream from it, so Meta can fetch over HTTPS and
+  URLs never expire.
 
 ## Files / modules
 
@@ -71,7 +73,7 @@ prisma/schema.prisma + migrations/
 scripts/set-plan.ts       operator utility
 tests/                    vitest unit + fixture tests
 Dockerfile, docker-entrypoint.sh, .github/workflows/release.yml, docker-compose.yml (dev DB), .env.example, README.md
-homelab repo: stacks/linkee (app), stacks/postgres (database `linkee` via postgres-init), env.yaml
+homelab repo: stacks/linkee (app), stacks/postgres (database `linkee` via postgres-init), stacks/rustfs (bucket `linkee`), env.yaml
 ```
 
 ## Phase order

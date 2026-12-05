@@ -45,9 +45,6 @@ next-env.d.ts
 
 /lib/generated/prisma
 
-# uploaded media (local disk volume)
-/data
-
 # editors / OS
 .vscode/
 .idea/

@@ -1,6 +1,8 @@
-# Local development database only:  docker compose up -d db   (then `npm run dev`)
+# Local development services:  docker compose up -d   (then `npm run dev`)
+#   db       Postgres (database `linkee`)
+#   storage  RustFS, S3-compatible object storage for uploads (bucket created by the app)
 # Production runs on the homelab: stacks/linkee (app) + the shared stacks/postgres
-# (database `linkee`).
+# (database `linkee`) and stacks/rustfs (bucket `linkee`).
 services:
   db:
     # Matches the existing local volume (initialized with 16); production is PG 17.
@@ -20,5 +22,28 @@ services:
       timeout: 3s
       retries: 10
 
+  storage:
+    # Same server as the homelab's stacks/rustfs.
+    image: rustfs/rustfs:1.0.4
+    restart: unless-stopped
+    command: ["/data"]
+    environment:
+      RUSTFS_ACCESS_KEY: linkee-dev
+      RUSTFS_SECRET_KEY: linkee-dev-secret
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "127.0.0.1:${S3_PORT:-9002}:9000" # S3 API
+      - "127.0.0.1:${S3_CONSOLE_PORT:-9003}:9001" # web console
+    volumes:
+      - s3data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
 volumes:
   pgdata:
+  s3data:

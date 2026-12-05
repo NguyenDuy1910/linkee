@@ -17,7 +17,12 @@ const schema = z.object({
     .transform((v) => v.replace(/\/+$/, "")),
   /** base64-encoded 32-byte key for AES-256-GCM token encryption */
   TOKEN_ENCRYPTION_KEY: z.string().min(1, "TOKEN_ENCRYPTION_KEY is required"),
-  MEDIA_DIR: z.string().default("./data/media"),
+  /** S3-compatible object storage for uploads (RustFS). Path-style addressing. */
+  S3_ENDPOINT: z.url("S3_ENDPOINT is required (e.g. http://localhost:9002)"),
+  S3_REGION: z.string().default("us-east-1"),
+  S3_BUCKET: z.string().min(1).default("linkee"),
+  S3_ACCESS_KEY_ID: z.string().min(1, "S3_ACCESS_KEY_ID is required"),
+  S3_SECRET_ACCESS_KEY: z.string().min(1, "S3_SECRET_ACCESS_KEY is required"),
 
   /** Google sign-in (OAuth client of type "Web application"). Hidden when unset. */
   GOOGLE_CLIENT_ID: optional,

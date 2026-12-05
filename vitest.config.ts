@@ -18,6 +18,9 @@ export default defineConfig({
       DATABASE_URL: "postgresql://unused:unused@localhost:1/unused",
       APP_URL: "https://linkee.test",
       META_APP_SECRET: "fb-test-secret",
+      S3_ENDPOINT: "http://s3.test:9000",
+      S3_ACCESS_KEY_ID: "test",
+      S3_SECRET_ACCESS_KEY: "test",
     },
   },
 });

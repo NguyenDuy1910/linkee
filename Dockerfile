@@ -23,6 +23,9 @@ COPY . .
 RUN DATABASE_URL="postgresql://build:build@localhost:5432/build" \
     AUTH_SECRET="build-time-placeholder-not-a-secret" \
     TOKEN_ENCRYPTION_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" \
+    S3_ENDPOINT="http://build-placeholder:9000" \
+    S3_ACCESS_KEY_ID="build" \
+    S3_SECRET_ACCESS_KEY="build" \
     WORKER_ENABLED="false" \
     npm run build
 
@@ -35,10 +38,11 @@ COPY prisma.config.ts ./
 COPY prisma ./prisma
 
 FROM base AS runner
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 MEDIA_DIR=/data/media
+# Uploads go to object storage (S3_*), so the container keeps no data; /tmp holds an upload
+# only while it is checked and processed.
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/* \
- && groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nextjs \
- && mkdir -p /data/media && chown -R nextjs:nodejs /data
+ && groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 --gid nodejs nextjs
 COPY --from=migrator --chown=nextjs:nodejs /opt/migrate /opt/migrate
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
@@ -46,7 +50,6 @@ COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 COPY --chown=nextjs:nodejs docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 USER nextjs
 EXPOSE 3000
-VOLUME ["/data/media"]
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
   CMD node -e "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["docker-entrypoint.sh"]
