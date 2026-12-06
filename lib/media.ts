@@ -182,8 +182,9 @@ export async function deleteMediaAsset(asset: Pick<MediaAsset, "id" | "storageKe
 
 /**
  * Job handler: removes uploads older than 24 hours that nothing references — not a post
- * (PostMedia), not a live bio avatar (BioPage.avatarMediaId), and not the avatar of an
- * unpublished My Page draft (BioPage.draft.avatarUrl = "/media/<key>").
+ * (PostMedia), not a live bio avatar (BioPage.avatarMediaId), not a live offer image
+ * (BioOffer.imageMediaId / imageUrl), and not the avatar or an offer image of an unpublished
+ * My Page draft (BioPage.draft.avatarUrl / draft.offers[].imageUrl = "/media/<key>").
  */
 export async function handleMediaCleanup(): Promise<void> {
   const orphans = await db.mediaAsset.findMany({
@@ -191,22 +192,33 @@ export async function handleMediaCleanup(): Promise<void> {
       createdAt: { lt: new Date(Date.now() - 86_400_000) },
       postMedia: { none: {} },
       bioAvatars: { none: {} },
+      bioOffers: { none: {} },
     },
     select: { id: true, storageKey: true },
     take: 500,
   });
   if (!orphans.length) return;
 
-  const drafts = await db.bioPage.findMany({ where: { draft: { not: Prisma.DbNull } }, select: { draft: true } });
-  const draftKeys = new Set<string>();
+  const keep = new Set<string>();
+  const keepUrl = (url: unknown) => {
+    if (typeof url === "string" && url.startsWith("/media/")) keep.add(url.slice("/media/".length));
+  };
+  const [drafts, liveOffers] = await Promise.all([
+    db.bioPage.findMany({ where: { draft: { not: Prisma.DbNull } }, select: { draft: true } }),
+    // Live offer images whose media id couldn't be linked still point at the upload by URL.
+    db.bioOffer.findMany({ where: { imageUrl: { startsWith: "/media/" } }, select: { imageUrl: true } }),
+  ]);
   for (const { draft } of drafts) {
-    const url = draft && typeof draft === "object" && !Array.isArray(draft) && "avatarUrl" in draft ? draft.avatarUrl : null;
-    if (typeof url === "string" && url.startsWith("/media/")) draftKeys.add(url.slice("/media/".length));
+    if (!draft || typeof draft !== "object" || Array.isArray(draft)) continue;
+    if ("avatarUrl" in draft) keepUrl(draft.avatarUrl);
+    const offers = "offers" in draft ? draft.offers : null;
+    if (Array.isArray(offers)) for (const o of offers) if (o && typeof o === "object" && !Array.isArray(o) && "imageUrl" in o) keepUrl(o.imageUrl);
   }
+  for (const o of liveOffers) keepUrl(o.imageUrl);
 
   let removed = 0;
   for (const asset of orphans) {
-    if (draftKeys.has(asset.storageKey)) continue;
+    if (keep.has(asset.storageKey)) continue;
     await deleteMediaAsset(asset);
     removed++;
   }

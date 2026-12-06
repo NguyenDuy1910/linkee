@@ -7,26 +7,33 @@ import {
   DISPLAY_NAME_MAX,
   LINK_TITLE_MAX,
   MAX_LINKS,
+  highlightsSchema,
   isSafeLinkUrl,
+  isStoredImageUrl,
+  offersSchema,
+  parseStoredHighlights,
   parseStoredSocialLinks,
   parseStoredTheme,
+  shownHighlights,
+  shownOffers,
   socialLinksSchema,
   themeSchema,
+  utcDay,
   URL_MAX,
 } from "@/lib/bio";
 import { db } from "@/lib/db";
-import { Prisma, type BioLink, type BioPage } from "@/lib/generated/prisma/client";
+import { Prisma, type BioLink, type BioOffer, type BioPage } from "@/lib/generated/prisma/client";
 import { fail, iso, ok } from "@/lib/data/access";
 import type { Page, PageContent, Result } from "@/lib/data/types";
 
 /**
  * My Page: every edit lands in the draft (`saveDraft`, debounced by the editor); Publish copies the
- * draft to the live page (BioPage fields + BioLink rows), Discard drops it. Visitors only see live.
+ * draft to the live page (BioPage fields + BioLink and BioOffer rows), Discard drops it. Visitors only
+ * see live, and only the offers that are shown and not past their end day.
  */
 
 const MEDIA_PREFIX = "/media/";
-const MEDIA_URL = /^\/media\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)*$/;
-/** Client-made link ids (the editor's optimistic ids) we keep, so ids stay stable across saves. */
+/** Client-made link/offer ids (the editor's optimistic ids) we keep, so ids stay stable across saves. */
 const SAFE_LINK_ID = /^[A-Za-z0-9_-]{1,40}$/;
 
 const contentSchema = z.object({
@@ -36,10 +43,12 @@ const contentSchema = z.object({
   avatarUrl: z
     .string()
     .max(URL_MAX)
-    .refine((v) => (MEDIA_URL.test(v) && !v.includes("..")) || /^https:\/\/\S+$/i.test(v), "Use an uploaded photo")
+    .refine(isStoredImageUrl, "Use an uploaded photo")
     .nullable(),
   theme: themeSchema,
   socials: socialLinksSchema,
+  /** Drafts saved before highlights and offers existed have neither. */
+  highlights: highlightsSchema.default([]),
   links: z
     .array(
       z.object({
@@ -50,6 +59,7 @@ const contentSchema = z.object({
       }),
     )
     .max(MAX_LINKS, `You've reached ${MAX_LINKS} links`),
+  offers: offersSchema.default([]),
 });
 
 /** Key-order independent JSON (Postgres jsonb reorders object keys). */
@@ -60,7 +70,10 @@ function canonical(value: unknown): string {
 }
 const sameContent = (a: PageContent, b: PageContent) => canonical(a) === canonical(b);
 
-type PageWithLinks = BioPage & { links: BioLink[] };
+type PageWithLinks = BioPage & { links: BioLink[]; offers: BioOffer[] };
+
+const dayOf = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+const dateOf = (day: string | null) => (day ? new Date(`${day}T00:00:00Z`) : null);
 
 function liveContent(page: PageWithLinks): PageContent {
   return {
@@ -69,7 +82,11 @@ function liveContent(page: PageWithLinks): PageContent {
     avatarUrl: page.avatarUrl,
     theme: parseStoredTheme(page.theme),
     socials: parseStoredSocialLinks(page.socialLinks),
+    highlights: parseStoredHighlights(page.highlights),
     links: [...page.links].sort((a, b) => a.position - b.position).map((l) => ({ id: l.id, title: l.title, url: l.url, visible: l.isActive })),
+    offers: [...page.offers]
+      .sort((a, b) => a.position - b.position)
+      .map((o) => ({ id: o.id, title: o.title, description: o.description, code: o.code, url: o.url, imageUrl: o.imageUrl, expiresAt: dayOf(o.expiresAt), visible: o.isActive })),
   };
 }
 
@@ -80,7 +97,7 @@ function storedDraft(value: unknown): PageContent | null {
   return parsed.success ? (parsed.data as PageContent) : null;
 }
 
-const withLinks = { links: { orderBy: { position: "asc" } } } as const;
+const withLinks = { links: { orderBy: { position: "asc" } }, offers: { orderBy: { position: "asc" } } } as const;
 
 function toPage(page: PageWithLinks): Page {
   const live = liveContent(page);
@@ -112,25 +129,28 @@ export async function getPublicPage(username: string): Promise<PublicPageResult>
   const page = await db.bioPage.findUnique({ where: { slug }, include: { ...withLinks, user: { select: { lockedAt: true } } } });
   if (!page) return { status: "unclaimed" };
   if (page.user.lockedAt) return { status: "locked" };
-  return { status: page.isPublic ? "ok" : "hidden", page: liveContent(page), username: page.slug, userId: page.userId, isPublic: page.isPublic };
+  const live = liveContent(page);
+  return { status: page.isPublic ? "ok" : "hidden", page: { ...live, offers: shownOffers(live.offers) }, username: page.slug, userId: page.userId, isPublic: page.isPublic };
 }
 
 /**
- * Link ids that can become BioLink ids: the client's id when it's safe, unique in the list and not
- * another page's link; otherwise a fresh server id.
+ * Ids that can become BioLink / BioOffer ids: the client's id when it's safe, unique in the list and
+ * not another page's row; otherwise a fresh server id.
  */
-async function assignLinkIds(pageId: string, links: PageContent["links"]): Promise<PageContent["links"]> {
-  const candidates = links.map((l) => l.id).filter((id) => SAFE_LINK_ID.test(id));
-  const taken = candidates.length
-    ? new Set((await db.bioLink.findMany({ where: { id: { in: candidates }, pageId: { not: pageId } }, select: { id: true } })).map((l) => l.id))
-    : new Set<string>();
+async function assignIds<T extends { id: string }>(items: T[], takenElsewhere: (ids: string[]) => Promise<{ id: string }[]>): Promise<T[]> {
+  const candidates = items.map((l) => l.id).filter((id) => SAFE_LINK_ID.test(id));
+  const taken = candidates.length ? new Set((await takenElsewhere(candidates)).map((l) => l.id)) : new Set<string>();
   const seen = new Set<string>();
-  return links.map((l) => {
+  return items.map((l) => {
     const id = SAFE_LINK_ID.test(l.id) && !taken.has(l.id) && !seen.has(l.id) ? l.id : randomUUID();
     seen.add(id);
     return { ...l, id };
   });
 }
+const assignLinkIds = (pageId: string, links: PageContent["links"]) =>
+  assignIds(links, (ids) => db.bioLink.findMany({ where: { id: { in: ids }, pageId: { not: pageId } }, select: { id: true } }));
+const assignOfferIds = (pageId: string, offers: PageContent["offers"]) =>
+  assignIds(offers, (ids) => db.bioOffer.findMany({ where: { id: { in: ids }, pageId: { not: pageId } }, select: { id: true } }));
 
 export async function saveDraft(userId: string, content: PageContent): Promise<Result<{ dirty: boolean }>> {
   const page = await db.bioPage.findUnique({ where: { userId }, include: withLinks });
@@ -140,7 +160,12 @@ export async function saveDraft(userId: string, content: PageContent): Promise<R
     const fieldErrors = Object.fromEntries(parsed.error.issues.map((i) => [i.path.join("."), i.message]));
     return fail(parsed.error.issues[0]?.message ?? "Couldn't save", fieldErrors);
   }
-  const next: PageContent = { ...(parsed.data as PageContent), links: await assignLinkIds(page.id, parsed.data.links) };
+  const next: PageContent = {
+    ...parsed.data,
+    highlights: shownHighlights(parsed.data.highlights),
+    links: await assignLinkIds(page.id, parsed.data.links),
+    offers: await assignOfferIds(page.id, parsed.data.offers),
+  };
   const dirty = !sameContent(next, liveContent(page));
   await db.bioPage.update({
     where: { id: page.id },
@@ -160,8 +185,14 @@ export async function publish(userId: string): Promise<Result<{ username: string
     return ok({ username: page.slug });
   }
   const links = await assignLinkIds(page.id, draft.links);
-  const avatarKey = draft.avatarUrl?.startsWith(MEDIA_PREFIX) ? draft.avatarUrl.slice(MEDIA_PREFIX.length) : null;
-  const avatar = avatarKey ? await db.mediaAsset.findFirst({ where: { storageKey: avatarKey, userId }, select: { id: true } }) : null;
+  const offers = await assignOfferIds(page.id, draft.offers);
+  const mediaKey = (url: string | null) => (url?.startsWith(MEDIA_PREFIX) ? url.slice(MEDIA_PREFIX.length) : null);
+  const keys = [draft.avatarUrl, ...offers.map((o) => o.imageUrl)].map(mediaKey).filter((k): k is string => k !== null);
+  // Uploads behind the photo and offer images, so media cleanup keeps them.
+  const mediaIds = new Map(
+    keys.length ? (await db.mediaAsset.findMany({ where: { storageKey: { in: keys }, userId }, select: { id: true, storageKey: true } })).map((m) => [m.storageKey, m.id]) : [],
+  );
+  const mediaIdOf = (url: string | null) => mediaIds.get(mediaKey(url) ?? "") ?? null;
 
   await db.$transaction(async (tx) => {
     await tx.bioPage.update({
@@ -170,9 +201,10 @@ export async function publish(userId: string): Promise<Result<{ username: string
         displayName: draft.displayName,
         bio: draft.bio,
         avatarUrl: draft.avatarUrl,
-        avatarMediaId: avatar?.id ?? null,
+        avatarMediaId: mediaIdOf(draft.avatarUrl),
         theme: draft.theme as unknown as Prisma.InputJsonValue,
         socialLinks: draft.socials as unknown as Prisma.InputJsonValue,
+        highlights: shownHighlights(draft.highlights) as unknown as Prisma.InputJsonValue,
         draft: Prisma.DbNull,
         draftAt: null,
       },
@@ -184,6 +216,21 @@ export async function publish(userId: string): Promise<Result<{ username: string
         create: { id: l.id, pageId: page.id, title: l.title, url: l.url, position, isActive: l.visible },
         update: { title: l.title, url: l.url, position, isActive: l.visible },
       });
+    }
+    await tx.bioOffer.deleteMany({ where: { pageId: page.id, id: { notIn: offers.map((o) => o.id) } } });
+    for (const [position, o] of offers.entries()) {
+      const data = {
+        title: o.title,
+        description: o.description,
+        code: o.code,
+        url: o.url,
+        imageUrl: o.imageUrl,
+        imageMediaId: mediaIdOf(o.imageUrl),
+        expiresAt: dateOf(o.expiresAt),
+        position,
+        isActive: o.visible,
+      };
+      await tx.bioOffer.upsert({ where: { id: o.id }, create: { id: o.id, pageId: page.id, ...data }, update: data });
     }
   });
   return ok({ username: page.slug });
@@ -211,6 +258,7 @@ export async function createPageForUser(
       displayName,
       theme: DEFAULT_THEME as unknown as Prisma.InputJsonValue,
       socialLinks: [],
+      highlights: [],
     },
   });
 }
@@ -267,4 +315,36 @@ export async function recordClick(linkId: string, count: boolean, viewerId: stri
     ]);
   }
   return link.url;
+}
+
+/**
+ * A visitor tapped "Get offer": returns where to go (null unless it's a shown, unexpired offer with a
+ * link on a public page) and, when `count` is set, counts the click for the offer and the page today
+ * (UTC). The owner's own taps never count.
+ */
+export async function recordOfferClick(offerId: string, count: boolean, viewerId: string | null): Promise<string | null> {
+  const offer = await db.bioOffer.findFirst({
+    where: {
+      id: offerId,
+      isActive: true,
+      OR: [{ expiresAt: null }, { expiresAt: { gte: dateOf(utcDay())! } }],
+      page: { isPublic: true, user: { lockedAt: null } },
+    },
+    select: { id: true, url: true, pageId: true, page: { select: { userId: true } } },
+  });
+  if (!offer || !isSafeLinkUrl(offer.url)) return null;
+  if (count && offer.page.userId !== viewerId) {
+    await db.$transaction([
+      db.bioOffer.update({ where: { id: offer.id }, data: { clicks: { increment: 1 } } }),
+      db.$executeRaw`
+        INSERT INTO "OfferDayStat" ("offerId", "day", "clicks")
+        VALUES (${offer.id}, (now() AT TIME ZONE 'UTC')::date, 1)
+        ON CONFLICT ("offerId", "day") DO UPDATE SET "clicks" = "OfferDayStat"."clicks" + 1`,
+      db.$executeRaw`
+        INSERT INTO "PageDayStat" ("pageId", "day", "views", "clicks")
+        VALUES (${offer.pageId}, (now() AT TIME ZONE 'UTC')::date, 0, 1)
+        ON CONFLICT ("pageId", "day") DO UPDATE SET "clicks" = "PageDayStat"."clicks" + 1`,
+    ]);
+  }
+  return offer.url;
 }

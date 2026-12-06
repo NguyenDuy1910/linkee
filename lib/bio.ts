@@ -466,6 +466,7 @@ export function themeVars(theme: Theme): Record<string, string> {
     "--bio-btn-border": t.button.border,
     "--bio-font": t.fontFamily,
     "--bio-font-scale": String(t.fontScale),
+    "--bio-scheme": t.isDark ? "dark" : "light",
     ...(t.button.shadow ? { "--bio-btn-shadow": t.button.shadow } : {}),
   };
 }
@@ -497,6 +498,85 @@ export function titleFromUrl(url: string): string {
   if (host.includes("@")) return "Email";
   const word = host.split(".").slice(-2, -1)[0] || host;
   return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+// ───────────────────────────── Highlights and offers ─────────────────────────────
+
+export const MAX_HIGHLIGHTS = 3;
+export const HIGHLIGHT_VALUE_MAX = 12;
+export const HIGHLIGHT_LABEL_MAX = 24;
+export const MAX_OFFERS = 20;
+export const OFFER_TITLE_MAX = 60;
+export const OFFER_DESCRIPTION_MAX = 160;
+export const OFFER_CODE_MAX = 32;
+
+const MEDIA_IMAGE_URL = /^\/media\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)*$/;
+/** A stored image: an upload (`/media/<key>`) or an https image. */
+export function isStoredImageUrl(value: string): boolean {
+  return (MEDIA_IMAGE_URL.test(value) && !value.includes("..")) || /^https:\/\/\S+$/i.test(value);
+}
+
+/** A creator-typed number on the page: big value ("90k views"), small label ("in 30 days"). */
+export const highlightSchema = z.object({
+  value: z.string().max(HIGHLIGHT_VALUE_MAX, `Keep highlights under ${HIGHLIGHT_VALUE_MAX} characters`),
+  label: z.string().max(HIGHLIGHT_LABEL_MAX, `Keep highlight labels under ${HIGHLIGHT_LABEL_MAX} characters`),
+});
+export const highlightsSchema = z.array(highlightSchema).max(MAX_HIGHLIGHTS, `Add up to ${MAX_HIGHLIGHTS} highlights`);
+
+/** Stored JSON → valid highlights (invalid entries dropped). */
+export function parseStoredHighlights(value: unknown): z.output<typeof highlightSchema>[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const parsed = highlightSchema.safeParse(item);
+    return parsed.success ? [parsed.data] : [];
+  }).slice(0, MAX_HIGHLIGHTS);
+}
+
+/** The highlights a page shows: the ones with something typed in. */
+export function shownHighlights<T extends { value: string; label: string }>(highlights: readonly T[]): T[] {
+  return highlights.filter((h) => h.value.trim() || h.label.trim()).slice(0, MAX_HIGHLIGHTS);
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A real calendar day as YYYY-MM-DD. */
+export function isCalendarDay(value: string): boolean {
+  if (!DAY.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+export const offerSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().max(OFFER_TITLE_MAX, `Keep offer titles under ${OFFER_TITLE_MAX} characters`),
+  description: z.string().max(OFFER_DESCRIPTION_MAX, `Keep descriptions under ${OFFER_DESCRIPTION_MAX} characters`),
+  code: z.string().max(OFFER_CODE_MAX, `Keep codes under ${OFFER_CODE_MAX} characters`),
+  /** "" = no "Get offer" button */
+  url: z.string().max(URL_MAX).refine((v) => v === "" || isSafeLinkUrl(v), "Enter a valid web address"),
+  imageUrl: z.string().max(URL_MAX).refine(isStoredImageUrl, "Use an uploaded image").nullable(),
+  /** Last day it shows (UTC), YYYY-MM-DD */
+  expiresAt: z.string().refine(isCalendarDay, "Pick a date").nullable(),
+  visible: z.boolean(),
+});
+export const offersSchema = z.array(offerSchema).max(MAX_OFFERS, `You've reached ${MAX_OFFERS} offers`);
+
+/** Today's UTC calendar day, YYYY-MM-DD. */
+export const utcDay = (now: Date = new Date()) => now.toISOString().slice(0, 10);
+
+/** Whether an offer's end day is over: it shows through the whole of `expiresAt` (UTC), then hides. */
+export function isOfferExpired(offer: { expiresAt: string | null }, now: Date = new Date()): boolean {
+  return offer.expiresAt != null && utcDay(now) > offer.expiresAt;
+}
+
+/** The offers visitors see: shown on page, titled, not past their end day. */
+export function shownOffers<T extends { title: string; visible: boolean; expiresAt: string | null }>(offers: readonly T[], now: Date = new Date()): T[] {
+  return offers.filter((o) => o.visible && o.title.trim() && !isOfferExpired(o, now));
+}
+
+/** "Dec 31" (the year too when it isn't this year), read in UTC like the end rule. */
+export function formatOfferDay(day: string, now: Date = new Date()): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }), timeZone: "UTC" });
 }
 
 // ───────────────────────────── Editor payload ─────────────────────────────

@@ -8,12 +8,17 @@ export interface Demo {
   page: PageContent;
 }
 
-const demo = (slug: string, page: Omit<PageContent, "links" | "socials"> & { socials: PageContent["socials"][number]["platform"][]; links: string[] }): Demo => ({
+const demo = (
+  slug: string,
+  page: Omit<PageContent, "links" | "socials" | "highlights" | "offers"> & { socials: PageContent["socials"][number]["platform"][]; links: string[]; highlights?: PageContent["highlights"] },
+): Demo => ({
   slug,
   page: {
     ...page,
+    highlights: page.highlights ?? [],
     socials: page.socials.map((platform) => ({ platform, url: "x" })),
     links: page.links.map((title, i) => ({ id: `${slug}-${i}`, title, url: "", visible: true })),
+    offers: [],
   },
 });
 
@@ -28,7 +33,11 @@ export const DEMOS: Demo[] = [
   }),
   demo("socalfoodie", {
     displayName: "SoCal Foodie",
-    bio: "Honest food reviews · IE / SGV / OC. 159K views in 30 days.",
+    bio: "Honest food reviews · IE / SGV / OC.",
+    highlights: [
+      { value: "159K views", label: "in 30 days" },
+      { value: "Level 7", label: "Google Reviews" },
+    ],
     avatarUrl: portrait("SoCal Foodie"),
     theme: lookTheme("pop"),
     socials: ["tiktok", "instagram", "youtube"],

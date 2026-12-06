@@ -1,4 +1,4 @@
-/** Image file → ≤400px (longest side) JPEG blob, for the profile photo (then uploaded with `uploadMedia`). Browser only. */
+/** Image file → ≤400px (longest side) JPEG blob, for the profile photo and offer images (then uploaded with `uploadMedia`). Browser only. */
 export async function resizeImage(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
   const k = Math.min(1, 400 / Math.max(bitmap.width, bitmap.height));

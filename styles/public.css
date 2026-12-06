@@ -8,6 +8,10 @@
 .lk-notfound .lk-empty__icon svg { width: 20px; height: 20px; }
 .lk-public__owner { position: fixed; top: 12px; right: 12px; z-index: 5; display: flex; gap: 8px; align-items: center; }
 .lk-public__owner .button { gap: 6px; }
+/* Phones: the page's Linkee mark and Share sit in the top corners, so the owner's chip goes between them. */
+@media (max-width: 640px) {
+  .lk-public__owner { left: 50%; right: auto; transform: translateX(-50%); }
+}
 /* The claim CTA is the standard primary button: accent fill, white text (also as a link). */
 .lk-notfound .lk-notfound__cta, .lk-notfound .lk-notfound__cta:hover { color: var(--accent-foreground); text-decoration: none; }
 

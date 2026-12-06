@@ -91,6 +91,8 @@ model BioPage {
   theme         Json
   /// [{ platform, url }] validated by lib/bio.ts `socialLinksSchema`
   socialLinks   Json      @default("[]")
+  /// Up to 3 creator-typed highlights [{ value, label }] validated by lib/bio.ts `highlightsSchema`
+  highlights    Json      @default("[]")
   /// "Public page" switch in Settings › Account
   isPublic      Boolean   @default(true) @map("published")
   /// Unpublished My Page edits (PageContent); null when nothing is unpublished.
@@ -103,6 +105,7 @@ model BioPage {
   user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   avatar MediaAsset?   @relation("BioAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
   links  BioLink[]
+  offers BioOffer[]
   stats  PageDayStat[]
 }
 
@@ -146,6 +149,49 @@ model LinkDayStat {
   link BioLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
 
   @@id([linkId, day])
+}
+
+/// An offer on the page (Links | Offers switch). Live rows keep stable ids for click counting;
+/// unpublished edits live in BioPage.draft like links.
+model BioOffer {
+  id           String    @id @default(cuid())
+  pageId       String
+  title        String
+  description  String    @default("")
+  /// Discount code visitors copy; "" = none
+  code         String    @default("")
+  /// Where "Get offer" goes; "" = no button
+  url          String    @default("")
+  /// `/media/<key>` (an upload) or an https URL; null = no image
+  imageUrl     String?
+  /// The upload behind `imageUrl` (kept so media cleanup never deletes it).
+  imageMediaId String?
+  /// Last day the offer shows (UTC); null = no end
+  expiresAt    DateTime? @db.Date
+  position     Int
+  /// "Show on page"
+  isActive     Boolean   @default(true)
+  /// All-time clicks on "Get offer"
+  clicks       Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  page  BioPage        @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  image MediaAsset?    @relation("BioOfferImage", fields: [imageMediaId], references: [id], onDelete: SetNull)
+  stats OfferDayStat[]
+
+  @@index([pageId, position])
+  @@index([imageMediaId])
+}
+
+model OfferDayStat {
+  offerId String
+  day     DateTime @db.Date
+  clicks  Int      @default(0)
+
+  offer BioOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@id([offerId, day])
 }
 
 // ───────────────────────────── Social accounts ─────────────────────────────
@@ -477,6 +523,7 @@ model MediaAsset {
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   postMedia  PostMedia[]
   bioAvatars BioPage[]   @relation("BioAvatar")
+  bioOffers  BioOffer[]  @relation("BioOfferImage")
 
   @@index([userId, createdAt])
 }

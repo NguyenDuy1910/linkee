@@ -40,6 +40,30 @@ export interface PageLink {
   visible: boolean;
 }
 
+/** A creator-typed number under the name ("90k views" / "in 30 days"). Up to 3. */
+export interface PageHighlight {
+  value: string;
+  label: string;
+}
+
+/** An offer, shown under the Links | Offers switch. */
+export interface PageOffer {
+  id: string;
+  title: string;
+  /** "" = none */
+  description: string;
+  /** Discount code visitors copy; "" = none */
+  code: string;
+  /** Where "Get offer" goes; "" = no button */
+  url: string;
+  /** `/media/<key>` (an upload) or an https URL; null = no image */
+  imageUrl: string | null;
+  /** Last day it shows (UTC), YYYY-MM-DD; null = no end */
+  expiresAt: string | null;
+  /** "Show on page" */
+  visible: boolean;
+}
+
 /** Everything a visitor sees. My Page edits a draft copy; Publish copies it to `live`. */
 export interface PageContent {
   displayName: string;
@@ -48,7 +72,9 @@ export interface PageContent {
   avatarUrl: string | null;
   theme: Theme;
   socials: SocialLink[];
+  highlights: PageHighlight[];
   links: PageLink[];
+  offers: PageOffer[];
 }
 
 export interface Page {
@@ -216,7 +242,9 @@ export interface DayStat {
 }
 
 export interface LinkStat {
+  /** The link's or offer's id */
   linkId: string;
+  kind: "link" | "offer";
   title: string;
   visible: boolean;
   clicks: number;
