@@ -154,6 +154,11 @@ export async function sendReply(opts: {
     db.instagramComment.update({ where: { id: comment.id }, data: { status: "REPLIED", replyLockedAt: null } }),
     ...(comment.conversationId
       ? [
+          // The reply answers the thread: earlier comments still waiting in it are answered too.
+          db.instagramComment.updateMany({
+            where: { conversationId: comment.conversationId, status: "NEW", commentedAt: { lte: comment.commentedAt } },
+            data: { status: "REPLIED" },
+          }),
           db.conversation.update({
             where: { id: comment.conversationId },
             data: { status: "REPLIED", unread: false, draft: null, draftFromAi: false },
