@@ -20,8 +20,9 @@ export async function markNeedsReconnect(accountId: string, message: string): Pr
 
 /**
  * Decrypted access token for API calls (server-only). Instagram (Unified Login system user) and
- * Facebook Page tokens don't expire, so there is nothing to refresh; a past `tokenExpiresAt` or an
- * auth error means Reconnect. Throws ReconnectRequiredError when the connection is unusable.
+ * Facebook Page tokens don't expire, so there is nothing to refresh; a past `tokenExpiresAt`, an
+ * auth error or a token that no longer decrypts (TOKEN_ENCRYPTION_KEY changed) means Reconnect.
+ * Throws ReconnectRequiredError when the connection is unusable.
  */
 export async function getAccessToken(account: SocialAccount): Promise<string> {
   if (account.status === "NEEDS_RECONNECT") throw new ReconnectRequiredError(account.id, account.statusMessage ?? undefined);
@@ -29,7 +30,14 @@ export async function getAccessToken(account: SocialAccount): Promise<string> {
     await markNeedsReconnect(account.id, "Access token expired. Reconnect to continue.");
     throw new ReconnectRequiredError(account.id, "Access token expired. Reconnect to continue.");
   }
-  return decryptSecret(account.accessTokenEnc);
+  try {
+    return decryptSecret(account.accessTokenEnc);
+  } catch {
+    const message = "This connection's saved token can't be read any more. Reconnect to continue.";
+    console.warn(`[tokens] account ${account.id}: stored token doesn't decrypt (TOKEN_ENCRYPTION_KEY changed?)`);
+    await markNeedsReconnect(account.id, message);
+    throw new ReconnectRequiredError(account.id, message);
+  }
 }
 
 /**
