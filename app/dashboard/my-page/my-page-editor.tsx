@@ -741,7 +741,7 @@ export function MyPageEditor({
           onPointerCancel={onPointerEnd}
         >
           <PageCard size="canvas" scale={scale} screenRef={screenRef}>
-            <BioShell theme={page.theme} mode="edit">
+            <BioShell theme={page.theme} mode="edit" backdrop={page.avatarUrl}>
               <div className="lk-bio__head">
                 <div className="lk-bio__photo">
                   <button type="button" className="lk-bio__avatar-wrap" data-edit="photo" aria-label={page.avatarUrl ? "Change photo" : "Add photo"} onClick={() => fileRef.current?.click()}>

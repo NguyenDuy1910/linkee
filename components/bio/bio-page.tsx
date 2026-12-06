@@ -13,10 +13,26 @@ import type { PageContent, PageLink } from "@/lib/data/types";
  */
 export type BioMode = "public" | "preview" | "thumb" | "edit";
 
-export function BioShell({ theme, mode, share, children }: { theme: Theme; mode: BioMode; share?: ReactNode; children: ReactNode }) {
+export function BioShell({
+  theme,
+  mode,
+  share,
+  backdrop,
+  children,
+}: {
+  theme: Theme;
+  mode: BioMode;
+  share?: ReactNode;
+  /** The profile photo, drawn blurred behind the top of the page so it doesn't start empty. */
+  backdrop?: string | null;
+  children: ReactNode;
+}) {
   const cls = mode === "public" ? "lk-bio--page" : `lk-bio--phone${mode === "edit" ? " lk-bio--edit" : mode === "thumb" ? " lk-bio--thumb" : ""}`;
   return (
     <div className={`lk-bio ${cls}`} style={themeVars(theme) as CSSProperties}>
+      {backdrop && mode !== "thumb" ? (
+        <div className="lk-bio__backdrop" aria-hidden style={{ "--bio-photo": `url(${JSON.stringify(backdrop)})` } as CSSProperties} />
+      ) : null}
       <div className="lk-bio__inner">
         {/* In the editor a drawn Share icon would look tappable and do nothing; Copy sits above the card. */}
         {mode === "edit"
@@ -101,7 +117,7 @@ export function BioPage({
     ) : undefined);
 
   return (
-    <BioShell theme={page.theme} mode={mode} share={shareEl}>
+    <BioShell theme={page.theme} mode={mode} share={shareEl} backdrop={page.avatarUrl}>
       <BioFace name={name} avatarUrl={page.avatarUrl} />
       {thumb ? (
         <>

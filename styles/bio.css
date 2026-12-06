@@ -20,8 +20,12 @@
 
 /* Bio page — shared by the public page and every phone preview. One set of sizes (a 375px phone), so
    the canvas, the previews and the public page wrap text identically; only the top padding differs. */
-.lk-bio { min-height: 100%; display: flex; flex-direction: column; align-items: center; color: var(--bio-text); background: var(--bio-bg); background-attachment: local; font-family: var(--bio-font); transition: background 300ms, color 300ms; -webkit-font-smoothing: antialiased; }
-.lk-bio__inner { position: relative; width: 100%; max-width: 480px; display: flex; flex-direction: column; align-items: center; padding: 72px 24px 32px; flex: 1; box-sizing: border-box; }
+.lk-bio { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; color: var(--bio-text); background: var(--bio-bg); background-attachment: local; font-family: var(--bio-font); transition: background 300ms, color 300ms; -webkit-font-smoothing: antialiased; }
+/* The profile photo, blurred, fills the top ~third of the page and fades into the theme background. */
+.lk-bio__backdrop { position: absolute; inset: 0 0 auto; height: 270px; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent); mask-image: linear-gradient(to bottom, #000 35%, transparent); }
+.lk-bio__backdrop::before { content: ""; position: absolute; inset: -48px; background: var(--bio-photo) center / cover no-repeat; filter: blur(32px) saturate(1.25); opacity: 0.55; }
+.lk-bio--page .lk-bio__backdrop { height: clamp(280px, 34vh, 420px); }
+.lk-bio__inner { position: relative; z-index: 1; width: 100%; max-width: 480px; display: flex; flex-direction: column; align-items: center; padding: 72px 24px 32px; flex: 1; box-sizing: border-box; }
 .lk-bio--page .lk-bio__inner { padding-top: 80px; }
 .lk-bio--phone .lk-bio__inner { padding: 64px 24px 48px; }
 .lk-bio__share { position: absolute; top: 16px; right: 16px; z-index: 3; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 999px; display: grid; place-items: center; color: var(--bio-text); background: color-mix(in srgb, var(--bio-base) 62%, #ffffff); box-shadow: 0 0 0 1px color-mix(in srgb, var(--bio-text) 8%, transparent), 0 4px 12px -6px rgba(0, 0, 0, 0.25); }
