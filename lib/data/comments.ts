@@ -3,9 +3,10 @@ import { z } from "zod";
 import { classifyWithAi } from "@/lib/ai/classify";
 import { AiError } from "@/lib/ai/openai";
 import { aiUser, countToday, generateReply, QuotaError } from "@/lib/ai/replies";
+import { loadReplyContext } from "@/lib/ai/thread-context";
 import { fail, instagramAccount, isPro, iso, ok } from "@/lib/data/access";
 import { applyAutomation, matchAutomation } from "@/lib/data/automations";
-import { classify, DM_MAX, dmRoute, REPLY_MAX, type ReplyMode } from "@/lib/data/comment-rules";
+import { classify, DM_MAX, needsAnswer, REPLY_MAX, threadAnswer, withMention, type ReplyMode, type ThreadFacts } from "@/lib/data/comment-rules";
 import { getEntitlements, isAiAvailable } from "@/lib/data/settings";
 import type { Category, Convo, ConvoEvent, Result, SentBy } from "@/lib/data/types";
 import { db } from "@/lib/db";
@@ -18,9 +19,11 @@ import { describeMetaError, MetaApiError } from "@/lib/social/meta";
 import { getAccessToken, noteProviderError, ReconnectRequiredError } from "@/lib/social/tokens";
 
 /**
- * Comments: one conversation per person per post (their comments and DMs, your replies, nested).
- * Comments arrive from the Instagram webhook and syncs (`ingestInstagramComment`); replies and DMs go
- * to Instagram (`lib/instagram-comments.ts`); AI drafts come from OpenAI (`lib/ai`).
+ * Comments: one conversation per comment thread, as Instagram shows it — the top-level comment, the
+ * replies under it (other people's InstagramComment rows, your CommentReply rows) and DMs with the
+ * person who started it. Comments arrive from the Instagram webhook and syncs
+ * (`ingestInstagramComment`); replies and DMs go to Instagram (`lib/instagram-comments.ts`); AI
+ * drafts come from OpenAI (`lib/ai`).
  */
 
 const RECONNECT: Result<never> = { ok: false, error: "Reconnect Instagram to reply." };
@@ -37,6 +40,8 @@ const convoInclude = {
     select: {
       id: true,
       text: true,
+      authorUsername: true,
+      parentIgCommentId: true,
       commentedAt: true,
       replies: { where: { status: "SENT" }, select: { id: true, text: true, source: true, sentAt: true, createdAt: true } },
     },
@@ -46,14 +51,27 @@ const convoInclude = {
     select: { id: true, direction: true, text: true, source: true, linkTitle: true, linkUrl: true, sentAt: true, replyToCommentId: true },
     orderBy: { sentAt: "asc" },
   },
+  socialAccount: { select: { username: true, status: true } },
 } satisfies Prisma.ConversationInclude;
 
 type ConvoRow = Prisma.ConversationGetPayload<{ include: typeof convoInclude }>;
 
+/** What the thread rules (who to answer, DM route) need from a conversation row. */
+function threadFacts(c: Pick<ConvoRow, "personUsername" | "comments" | "directMessages">): ThreadFacts {
+  return {
+    starter: c.personUsername,
+    comments: c.comments.map((cm) => ({ id: cm.id, author: cm.authorUsername, text: cm.text, at: cm.commentedAt })),
+    messages: c.directMessages.map((m) => ({ direction: m.direction, at: m.sentAt, replyToCommentId: m.replyToCommentId })),
+  };
+}
+
 function toConvo(c: ConvoRow, pro: boolean, now: Date): Convo {
   const timeline: { t: number; e: ConvoEvent }[] = [];
   for (const cm of c.comments) {
-    timeline.push({ t: cm.commentedAt.getTime(), e: { id: cm.id, type: "COMMENT", text: cm.text, at: iso(cm.commentedAt) } });
+    timeline.push({
+      t: cm.commentedAt.getTime(),
+      e: { id: cm.id, type: "COMMENT", text: cm.text, at: iso(cm.commentedAt), author: cm.authorUsername ?? c.personUsername, root: cm.parentIgCommentId === null },
+    });
     for (const r of cm.replies) {
       const at = r.sentAt ?? r.createdAt;
       timeline.push({ t: at.getTime(), e: { id: r.id, type: "REPLY", text: r.text, at: iso(at), by: BY[r.source] } });
@@ -79,19 +97,14 @@ function toConvo(c: ConvoRow, pro: boolean, now: Date): Convo {
   // Stable sort keeps a comment ahead of a reply stamped the same instant.
   timeline.sort((a, b) => a.t - b.t);
   const draft = (text: string | null, fromAi: boolean) => (text && (pro || !fromAi) ? { text, fromAi } : null);
+  const answer = threadAnswer(threadFacts(c), c.socialAccount.username, now);
   return {
     id: c.id,
     userId: c.userId,
     postId: c.postId,
     person: c.personUsername,
-    dmAllowed:
-      dmRoute(
-        {
-          comments: c.comments.map((cm) => ({ id: cm.id, at: cm.commentedAt })),
-          messages: c.directMessages.map((m) => ({ direction: m.direction, at: m.sentAt, replyToCommentId: m.replyToCommentId })),
-        },
-        now,
-      ) !== null,
+    answerTo: c.status === "WAITING" ? answer.answerTo : null,
+    dmAllowed: answer.dm !== null,
     category: c.category,
     categoryByYou: c.categoryByYou,
     status: c.status,
@@ -137,10 +150,7 @@ export async function getInstagramLinks(userId: string): Promise<Record<string, 
 }
 
 async function ownedConvo(userId: string, convoId: string) {
-  return db.conversation.findFirst({
-    where: { id: convoId, userId },
-    include: { ...convoInclude, post: { select: { caption: true } }, socialAccount: { select: { status: true } } },
-  });
+  return db.conversation.findFirst({ where: { id: convoId, userId }, include: { ...convoInclude, post: { select: { caption: true } } } });
 }
 
 // ───────────────────────────── AI drafts ─────────────────────────────
@@ -162,8 +172,8 @@ function aiDraftError(err: unknown): string {
 
 /**
  * Writes (or rewrites, for New draft) the AI draft for a reply box and stores it. Pro only; each
- * draft counts toward today's AI drafts. Answers the person's latest comment or DM, in the same
- * register (a DM gets a DM-style draft); either way it can go out with Post or DM.
+ * draft counts toward today's AI drafts. The AI sees the whole thread and answers the message the
+ * box answers (a DM-style draft when that's the starter's DM); either way it can go out with Post or DM.
  */
 export async function writeAiDraft(userId: string, convoId: string): Promise<Result<{ text: string; left: number }>> {
   const user = await aiUser(userId);
@@ -171,26 +181,12 @@ export async function writeAiDraft(userId: string, convoId: string): Promise<Res
   const convo = await ownedConvo(userId, convoId);
   if (!convo) return NOT_FOUND;
   if (convo.socialAccount.status !== "ACTIVE") return RECONNECT;
-  const lastComment = convo.comments.at(-1);
-  if (!lastComment) return NOT_FOUND;
-  const lastDm = convo.directMessages.filter((m) => m.direction === "IN").at(-1);
-  const theyDmed = !!lastDm && lastDm.sentAt > lastComment.commentedAt;
+  const context = await loadReplyContext(convo.id);
+  if (!context) return NOT_FOUND;
 
   let text: string;
   try {
-    const generated = await generateReply({
-      user,
-      comment: {
-        id: lastComment.id,
-        socialAccountId: convo.socialAccountId,
-        text: theyDmed ? lastDm.text : lastComment.text,
-        authorUsername: convo.personUsername,
-        mediaCaption: convo.post.caption || null,
-      },
-      purpose: "SUGGESTION",
-      mode: theyDmed ? "dm" : "public",
-      avoid: convo.draft,
-    });
+    const generated = await generateReply({ user, context, purpose: "SUGGESTION" });
     if (generated.skip) return fail("The AI left this one for you. Write your own reply.");
     text = generated.text.slice(0, REPLY_MAX);
   } catch (err) {
@@ -221,6 +217,12 @@ function checkText(text: string, mode: ReplyMode): string | null {
   return null;
 }
 
+/** The comment a public reply answers, and the reply text with the @mention it needs in the thread. */
+function publicReply(convo: Pick<ConvoRow, "personUsername" | "comments" | "directMessages" | "socialAccount">, text: string) {
+  const answer = threadAnswer(threadFacts(convo), convo.socialAccount.username);
+  return { commentId: answer.commentId ?? convo.comments.at(-1)?.id ?? null, text: withMention(text, answer.answerTo, convo.personUsername) };
+}
+
 async function send(userId: string, convoId: string, mode: ReplyMode, text: string, fromAi: boolean): Promise<Result<Convo>> {
   if (!modeSchema.safeParse(mode).success) return fail("Unknown reply mode.");
   const convo = await ownedConvo(userId, convoId);
@@ -233,16 +235,16 @@ async function send(userId: string, convoId: string, mode: ReplyMode, text: stri
   if (mode === "dm") {
     sent = await deliverDm({ conversationId: convo.id, text, source });
   } else {
-    const target = convo.comments.at(-1);
-    if (!target) return NOT_FOUND;
-    sent = await sendReply({ commentId: target.id, text, source });
+    const reply = publicReply(convo, text);
+    if (!reply.commentId) return NOT_FOUND;
+    sent = await sendReply({ commentId: reply.commentId, text: reply.text, source });
   }
   if (!sent.ok) return fail(sent.error);
   const fresh = await db.conversation.findUniqueOrThrow({ where: { id: convo.id }, include: convoInclude });
   return ok(toConvo(fresh, await isPro(userId), new Date()));
 }
 
-/** Public reply under the person's latest comment. */
+/** Public reply in the thread (under its top-level comment, @mentioning a replier when it answers one). */
 export async function postReply(userId: string, convoId: string, text: string, opts: { fromAi: boolean }): Promise<Result<Convo>> {
   return send(userId, convoId, "public", text, opts.fromAi);
 }
@@ -284,7 +286,7 @@ export async function setCategory(userId: string, convoId: string, category: Cat
 export type PostAllItem = { convoId: string; ok: true } | { convoId: string; ok: false; error: string };
 
 /**
- * Post all: posts the stored draft of each listed waiting comment on one post as a public reply,
+ * Post all: posts the stored draft of each listed waiting thread on one post as a public reply,
  * one after another, and reports each. Pro only.
  */
 export async function postAll(userId: string, postId: string, convoIds: string[]): Promise<Result<PostAllItem[]>> {
@@ -302,19 +304,17 @@ export async function postAll(userId: string, postId: string, convoIds: string[]
   const results: PostAllItem[] = [];
   for (const id of list) {
     // Read again right before sending: an earlier Post all or a reply elsewhere may have answered it.
-    const convo = await db.conversation.findUnique({
-      where: { id },
-      select: { status: true, draft: true, draftFromAi: true, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
-    });
+    const convo = await db.conversation.findUnique({ where: { id }, include: convoInclude });
     const text = convo?.draft?.trim();
-    const target = convo?.comments[0];
-    if (!convo || convo.status !== "WAITING" || !text || !target) continue;
+    if (!convo || convo.status !== "WAITING" || !text) continue;
     const bad = checkText(text, "public");
     if (bad) {
       results.push({ convoId: id, ok: false, error: bad });
       continue;
     }
-    const sent = await sendReply({ commentId: target.id, text, source: convo.draftFromAi ? "AI" : "MANUAL" });
+    const reply = publicReply(convo, text);
+    if (!reply.commentId) continue;
+    const sent = await sendReply({ commentId: reply.commentId, text: reply.text, source: convo.draftFromAi ? "AI" : "MANUAL" });
     results.push(sent.ok ? { convoId: id, ok: true } : { convoId: id, ok: false, error: sent.error });
     if (!sent.ok && sent.needsReconnect) break;
   }
@@ -406,18 +406,21 @@ async function importPost(account: SocialAccount, media: InstagramMedia): Promis
 }
 
 /**
- * Finds or creates the post (`ensurePost`) and the person's conversation, stores the comment, and
- * when it's the person's newest word reopens the conversation (Waiting, unread, old drafts cleared)
- * and starts the follow-ups: category (rules now, AI in the background), then a matching
- * automation, else Auto-reply. Returns whether a new comment was stored.
+ * Finds or creates the post (`ensurePost`) and the comment's thread (a reply joins its parent's
+ * thread), stores the comment and — when it's the newest word in the thread and needs the creator
+ * (`needsAnswer`: replies between other people don't) — reopens the thread (Waiting, unread, old
+ * draft cleared) and starts the follow-ups: category (rules now, AI in the background), then a
+ * matching automation, else Auto-reply. Returns whether a new comment was stored.
  */
 async function ingest(account: SocialAccount, ev: IncomingComment, media: InstagramMedia | null): Promise<boolean> {
   if (isOwnComment(account, { igId: ev.fromId, username: ev.fromUsername })) return false;
-  const personKey = ev.fromId ?? ev.fromUsername;
-  if (!personKey) return false;
+  const author = ev.fromUsername ?? ev.fromId;
+  if (!author) return false;
   const text = ev.text.trim();
   const at = ev.occurredAt;
   const ruled = classify(text);
+  const isRoot = !ev.parentId;
+  const threadKey = ev.parentId ?? ev.commentId;
 
   const stored = await db.$transaction(async (tx) => {
     await lockMedia(tx, ev.mediaId);
@@ -426,12 +429,15 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
     const { id: postId, caption, created: createdPost } = await ensurePost(tx, account, ev.mediaId, media, at);
 
     const existing = await tx.conversation.findUnique({
-      where: { postId_personKey: { postId, personKey } },
-      select: { id: true, categoryByYou: true, lastActivityAt: true },
+      where: { postId_threadKey: { postId, threadKey } },
+      select: { id: true, categoryByYou: true, lastActivityAt: true, personUsername: true },
     });
+    // The top-level comment names the thread; a thread first seen through a reply waits for it.
+    const starter = isRoot ? author : (existing?.personUsername ?? author);
     // An older comment found by a sync joins the thread without reopening it.
     const newest = !existing || at >= existing.lastActivityAt;
-    const reopen = {
+    const reopen = newest && needsAnswer({ author, text }, starter, account.username);
+    const reopenData = {
       status: "WAITING" as const,
       unread: true,
       draft: null,
@@ -441,17 +447,20 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
       ...(existing?.categoryByYou ? {} : { category: ruled }),
     };
     const convo = existing
-      ? newest
-        ? await tx.conversation.update({ where: { id: existing.id }, data: { ...reopen, personUsername: ev.fromUsername ?? undefined }, select: { id: true } })
-        : existing
+      ? await tx.conversation.update({
+          where: { id: existing.id },
+          data: { ...(reopen ? reopenData : newest ? { lastActivityAt: at } : {}), personUsername: starter },
+          select: { id: true },
+        })
       : await tx.conversation.create({
           data: {
             userId: account.userId,
             socialAccountId: account.id,
             postId,
-            personKey,
-            personUsername: ev.fromUsername ?? personKey,
-            ...reopen,
+            threadKey,
+            personUsername: starter,
+            ...reopenData,
+            ...(reopen ? {} : { status: "REPLIED" as const, unread: false }),
             category: ruled,
           },
           select: { id: true },
@@ -471,17 +480,18 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
         authorIgId: ev.fromId,
         text,
         commentedAt: at,
+        ...(reopen ? {} : { status: "REPLIED" as const }),
       },
       select: { id: true },
     });
-    return { commentId: comment.id, postId, newest, createdPost };
+    return { commentId: comment.id, postId, reopen, createdPost };
   });
   if (!stored) return false;
 
   if (stored.createdPost && !media) {
     await enqueueJob("instagram.mediaDetails", { socialAccountId: account.id, mediaId: ev.mediaId }, { dedupeKey: `ig-media:${account.id}:${ev.mediaId}`, maxAttempts: 3 });
   }
-  if (!stored.newest || account.status !== "ACTIVE") return true;
+  if (!stored.reopen || account.status !== "ACTIVE") return true;
 
   // A locked account keeps its comments, but nothing answers or classifies them.
   const user = await db.user.findUnique({ where: { id: account.userId }, select: { plan: true, lockedAt: true } });
@@ -499,8 +509,8 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
 }
 
 /**
- * A DM from a person (webhook `messages`): joins their newest conversation on this account as DM_IN
- * and puts it back in Waiting. DMs from people with no comment conversation are ignored.
+ * A DM from a person (webhook `messages`): joins the newest thread they started (or already DM with)
+ * on this account as DM_IN and puts it back in Waiting. DMs from people with no thread are ignored.
  */
 export async function ingestInstagramMessage(ev: InstagramMessageEvent): Promise<void> {
   const account = await db.socialAccount.findUnique({
@@ -509,7 +519,10 @@ export async function ingestInstagramMessage(ev: InstagramMessageEvent): Promise
   });
   if (!account) return;
   const convo = await db.conversation.findFirst({
-    where: { socialAccountId: account.id, OR: [{ dmRecipientId: ev.senderId }, { personKey: ev.senderId }] },
+    where: {
+      socialAccountId: account.id,
+      OR: [{ dmRecipientId: ev.senderId }, { comments: { some: { authorIgId: ev.senderId, parentIgCommentId: null } } }],
+    },
     orderBy: { lastActivityAt: "desc" },
     select: { id: true, dmRecipientId: true, lastActivityAt: true },
   });
@@ -538,22 +551,25 @@ export async function ingestInstagramMessage(ev: InstagramMessageEvent): Promise
   }
 }
 
-/** Our own reply found by a sync (posted in the Instagram app or by Linkee): shown under the comment it answers. */
+/**
+ * Our own reply found by a sync (posted in the Instagram app or by Linkee): shown in the thread of
+ * the comment it sits under. When it's newer than everything waiting in the thread, the thread is answered.
+ */
 async function recordOwnReply(account: SocialAccount, c: InstagramApiComment): Promise<void> {
   if (!c.parentId) return;
   const parent = await db.instagramComment.findUnique({
     where: { igCommentId: c.parentId },
-    select: { id: true, socialAccountId: true, conversationId: true, commentedAt: true, conversation: { select: { lastActivityAt: true } } },
+    select: { id: true, socialAccountId: true, conversationId: true, conversation: { select: { lastActivityAt: true } } },
   });
   if (!parent || parent.socialAccountId !== account.id) return;
+  const sentAt = c.timestamp ? new Date(c.timestamp) : new Date();
   const { count } = await db.commentReply.createMany({
-    data: [{ commentId: parent.id, text: c.text, source: "MANUAL", status: "SENT", remoteReplyId: c.id, sentAt: c.timestamp ? new Date(c.timestamp) : new Date() }],
+    data: [{ commentId: parent.id, text: c.text, source: "MANUAL", status: "SENT", remoteReplyId: c.id, sentAt }],
     skipDuplicates: true,
   });
-  if (!count) return;
-  await db.instagramComment.update({ where: { id: parent.id }, data: { status: "REPLIED" } });
-  // Answered the person's newest comment on Instagram: nothing is waiting any more.
-  if (parent.conversationId && parent.conversation && parent.commentedAt >= parent.conversation.lastActivityAt) {
+  if (!count || !parent.conversationId) return;
+  await db.instagramComment.updateMany({ where: { conversationId: parent.conversationId, status: "NEW", commentedAt: { lte: sentAt } }, data: { status: "REPLIED" } });
+  if (parent.conversation && sentAt >= parent.conversation.lastActivityAt) {
     await db.conversation.updateMany({ where: { id: parent.conversationId, status: "WAITING" }, data: { status: "REPLIED", unread: false } });
   }
 }
@@ -683,7 +699,7 @@ export const handleClassifyComment: JobHandler = async (payload, job) => {
       text: true,
       socialAccountId: true,
       mediaCaption: true,
-      socialAccount: { select: { userId: true } },
+      socialAccount: { select: { userId: true, provider: true } },
       conversation: { select: { id: true, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } } },
     },
   });
@@ -692,7 +708,14 @@ export const handleClassifyComment: JobHandler = async (payload, job) => {
   if (!user) return;
 
   try {
-    const category = await classifyWithAi({ user, socialAccountId: comment.socialAccountId, commentId, text: comment.text, caption: comment.mediaCaption });
+    const category = await classifyWithAi({
+      user,
+      provider: comment.socialAccount.provider,
+      socialAccountId: comment.socialAccountId,
+      commentId,
+      text: comment.text,
+      caption: comment.mediaCaption,
+    });
     await db.$transaction([
       db.conversation.update({ where: { id: comment.conversation.id }, data: { aiCategory: category } }),
       db.conversation.updateMany({ where: { id: comment.conversation.id, categoryByYou: false }, data: { category } }),

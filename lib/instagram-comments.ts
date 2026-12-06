@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/lib/db";
-import { dmRoute, DM_MAX, PRIVATE_REPLY_WINDOW_MS, REPLY_MAX, type DmRoute } from "@/lib/data/comment-rules";
+import { DM_MAX, PRIVATE_REPLY_WINDOW_MS, REPLY_MAX, threadAnswer, type DmRoute } from "@/lib/data/comment-rules";
 import type { ReplySource, SocialAccount } from "@/lib/generated/prisma/client";
 import {
   listMediaComments,
@@ -47,9 +47,11 @@ export async function fetchRecentPosts(account: SocialAccount): Promise<MediaCom
   return Promise.all(media.map(async (m) => ({ media: m, comments: await listMediaComments(m.id, token, SYNC_COMMENTS_PER_MEDIA) })));
 }
 
-/** What the DM rules need from a conversation. */
+/** What the thread rules need from a conversation (lib/data/comment-rules `threadAnswer`). */
 interface DmConvo {
-  comments: { id: string; igCommentId: string; commentedAt: Date }[];
+  personUsername: string;
+  socialAccount: { username: string | null };
+  comments: { id: string; igCommentId: string; authorUsername: string | null; text: string; commentedAt: Date }[];
   directMessages: { direction: "IN" | "OUT"; sentAt: Date; replyToCommentId: string | null }[];
 }
 
@@ -96,9 +98,10 @@ async function sendFailure(accountId: string, err: unknown, what: "reply" | "DM"
 }
 
 /**
- * Posts a public reply under a comment and records it on the conversation (status Replied).
- * Duplicate-safe: a per-comment lock stops parallel sends; with `once`, a comment that already has
- * a reply is never answered again (automations, Auto-reply, Post all).
+ * Posts a public reply in a comment's thread (under its top-level comment: Instagram has one level
+ * of replies) and records it on the conversation (status Replied). Duplicate-safe: a per-comment
+ * lock stops parallel sends; with `once`, a comment that already has a reply is never answered
+ * again (automations, Auto-reply, Post all).
  */
 export async function sendReply(opts: {
   commentId: string;
@@ -128,7 +131,7 @@ export async function sendReply(opts: {
   let remoteId: string;
   try {
     const token = await getAccessToken(account);
-    remoteId = (await replyToComment(comment.igCommentId, text, token)).id;
+    remoteId = (await replyToComment(comment.parentIgCommentId ?? comment.igCommentId, text, token)).id;
   } catch (err) {
     const failure = await sendFailure(account.id, err, "reply");
     await db.$transaction([
@@ -162,9 +165,10 @@ export async function sendReply(opts: {
 }
 
 /**
- * Sends a DM to the person in a conversation and records it (status Sent as DM): a Private Reply to
- * their newest comment inside its 7 days, or a message inside the 24 hours after they wrote to the
- * account. `text` is what Linkee shows; `deliver` (default `text`) is what Instagram receives.
+ * Sends a DM in a thread and records it (status Sent as DM): to the author of the comment the thread
+ * answers — a Private Reply to their newest comment inside its 7 days, or (thread starter only) a
+ * message inside the 24 hours after they wrote to the account. `text` is what Linkee shows;
+ * `deliver` (default `text`) is what Instagram receives.
  */
 export async function sendDm(opts: {
   conversationId: string;
@@ -186,16 +190,21 @@ export async function sendDm(opts: {
       where: { id: opts.conversationId },
       include: {
         socialAccount: true,
-        comments: { select: { id: true, igCommentId: true, commentedAt: true }, orderBy: { commentedAt: "desc" } },
+        comments: { select: { id: true, igCommentId: true, authorUsername: true, text: true, commentedAt: true }, orderBy: { commentedAt: "desc" } },
         directMessages: { select: { direction: true, sentAt: true, replyToCommentId: true } },
       },
     });
   const routeOf = (c: DmConvo): DmRoute => {
-    const route = dmRoute({
-      comments: c.comments.map((x) => ({ id: x.id, at: x.commentedAt })),
-      messages: c.directMessages.map((m) => ({ direction: m.direction, at: m.sentAt, replyToCommentId: m.replyToCommentId })),
-    });
-    if (!opts.commentId) return route;
+    if (!opts.commentId) {
+      return threadAnswer(
+        {
+          starter: c.personUsername,
+          comments: c.comments.map((x) => ({ id: x.id, author: x.authorUsername, text: x.text, at: x.commentedAt })),
+          messages: c.directMessages.map((m) => ({ direction: m.direction, at: m.sentAt, replyToCommentId: m.replyToCommentId })),
+        },
+        c.socialAccount.username,
+      ).dm;
+    }
     const answered = c.directMessages.some((m) => m.direction === "OUT" && m.replyToCommentId === opts.commentId);
     const target = c.comments.find((x) => x.id === opts.commentId);
     const inWindow = !!target && Date.now() - target.commentedAt.getTime() < PRIVATE_REPLY_WINDOW_MS;

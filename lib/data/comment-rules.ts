@@ -36,6 +36,42 @@ export function classify(text: string): Category {
 
 export const isIncoming = (e: ConvoEvent) => e.type === "COMMENT" || e.type === "DM_IN";
 
+const handle = (u: string | null | undefined) => (u ?? "").replace(/^@/, "").toLowerCase();
+export const sameUser = (a: string | null | undefined, b: string | null | undefined) => !!handle(a) && handle(a) === handle(b);
+
+/** @handles in a comment, lowercased, without the @. */
+export function mentions(text: string): string[] {
+  return [...String(text || "").matchAll(/(?:^|[^\w.])@([\w.]{1,30})/g)].map((m) => m[1].replace(/\.+$/, "").toLowerCase());
+}
+
+/**
+ * Whether a comment in a thread needs the creator. The thread starter's comments always do; a reply
+ * by someone else does too, unless it's addressed to other people (it @mentions them, not you) — on
+ * Instagram that's a conversation between commenters.
+ */
+export function needsAnswer(c: { author: string | null; text: string }, starter: string, owner: string | null): boolean {
+  if (handle(c.author) === handle(starter)) return true;
+  const tagged = mentions(c.text);
+  return !tagged.length || (!!owner && tagged.includes(handle(owner)));
+}
+
+/** The comment a reply answers: the newest one in the thread that needs the creator (null: none). */
+export function answerTarget<T extends { author: string | null; text: string; at: Date }>(comments: T[], starter: string, owner: string | null): T | null {
+  let best: T | null = null;
+  for (const c of comments) if (needsAnswer(c, starter, owner) && (!best || c.at >= best.at)) best = c;
+  return best;
+}
+
+/**
+ * A public reply goes under the thread's top-level comment (Instagram has one level of replies), so
+ * answering someone else in the thread starts with their @mention, as the Instagram app does.
+ */
+export function withMention(text: string, answerTo: string | null, starter: string): string {
+  const t = text.trim();
+  if (!answerTo || handle(answerTo) === handle(starter)) return t;
+  return mentions(t).includes(handle(answerTo)) ? t : `@${answerTo.replace(/^@/, "")} ${t}`;
+}
+
 export type ReplyMode = "public" | "dm";
 
 /** Instagram allows one Private Reply per comment, within 7 days of it. */
@@ -67,4 +103,30 @@ export function dmRoute(facts: DmFacts, now: Date = new Date()): DmRoute {
   if (open && (!windowOpen || open.at > lastIn.at)) return { kind: "private", commentId: open.id };
   if (windowOpen) return { kind: "direct" };
   return null;
+}
+
+export interface ThreadFacts {
+  /** Who started the thread. */
+  starter: string;
+  comments: { id: string; author: string | null; text: string; at: Date }[];
+  messages: DmFacts["messages"];
+}
+
+/**
+ * Who a reply in this thread answers and how a DM to them could go. The DM goes to the author of
+ * the comment being answered: their comments in the thread can get a Private Reply; follow-up DMs
+ * (the 24-hour window) only exist with the thread starter, whose messages the thread holds.
+ */
+export function threadAnswer(t: ThreadFacts, owner: string | null, now: Date = new Date()): { answerTo: string | null; commentId: string | null; dm: DmRoute } {
+  const target = answerTarget(t.comments, t.starter, owner);
+  const person = target?.author ?? t.starter;
+  const theirs = t.comments.filter((c) => sameUser(c.author, person));
+  const ids = new Set(theirs.map((c) => c.id));
+  const starter = sameUser(person, t.starter);
+  const messages = t.messages.filter((m) => starter || (m.direction === "OUT" && !!m.replyToCommentId && ids.has(m.replyToCommentId)));
+  return {
+    answerTo: target ? (target.author ?? t.starter) : null,
+    commentId: target?.id ?? null,
+    dm: dmRoute({ comments: theirs.map((c) => ({ id: c.id, at: c.at })), messages }, now),
+  };
 }

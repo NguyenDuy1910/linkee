@@ -33,17 +33,29 @@
 }
 .lk-hub__note { margin: 0; padding: 28px 24px; font-size: 14px; color: var(--muted); }
 
-/* The post */
+/* The post, like Instagram's post view: owner · age, then the caption with the handle in bold */
 .lk-posthead { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 4px 18px; padding: 20px 24px; border-bottom: 1px solid var(--separator); }
-.lk-posthead__img { padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; cursor: pointer; width: 112px; height: 112px; }
+.lk-posthead__img { padding: 0; border: 0; background: var(--default); border-radius: 12px; overflow: hidden; cursor: pointer; width: 112px; height: 112px; }
+@media (min-width: 1024px) {
+  .lk-posthead { grid-template-columns: 168px minmax(0, 1fr); gap: 4px 20px; }
+  .lk-posthead__img { width: 168px; height: 168px; }
+}
 span.lk-posthead__img { cursor: default; }
 .lk-posthead__img img, .lk-posthead__img video, .lk-posthead__noimg { width: 100%; height: 100%; object-fit: cover; display: block; background: var(--default); transition: transform 200ms var(--lk-ease); }
 a.lk-posthead__img { display: block; }
 a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(1.04); }
 .lk-posthead__body { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.lk-posthead__who { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.lk-posthead__who .lk-muted { font-size: 13px; }
-.lk-posthead__cap { margin: 0; font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.lk-posthead__who { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; }
+.lk-posthead__who strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-posthead__who time { font-size: 14px; flex: none; }
+.lk-posthead__ig { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; }
+.lk-posthead__ig:hover { color: var(--foreground); }
+.lk-posthead__ig svg { width: 12px; height: 12px; }
+.lk-posthead__cap { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-line; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lk-posthead__cap strong { font-weight: 600; }
+.lk-posthead__cap[data-open="true"] { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.lk-posthead__more { border: 0; background: none; padding: 0; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.lk-posthead__more:hover { color: var(--foreground); }
 .lk-posthead__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .lk-target-issue { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
 .lk-hist__ok { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
@@ -79,21 +91,30 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
 .lk-c:focus-visible { outline: none; box-shadow: var(--lk-ring); }
 .lk-c__dot { position: absolute; left: 2px; top: 24px; width: 6px; height: 6px; border-radius: 99px; background: var(--accent); }
 .lk-c__body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.lk-c__ctx { font-size: 12px; color: var(--muted); }
 .lk-c__text { font-size: 14px; line-height: 1.45; word-break: break-word; }
+.lk-c__text strong, .lk-c__subtext strong { font-weight: 600; }
+.lk-c__at { color: color-mix(in oklab, var(--accent) 70%, var(--foreground)); }
 .lk-c__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); min-height: 22px; }
 .lk-c__meta svg { width: 12px; height: 12px; }
 .lk-c__act { display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .lk-c__act:hover { color: var(--foreground); }
-.lk-c__act--reply { color: var(--foreground); }
 .lk-c__status { font-weight: 500; color: var(--foreground); }
+.lk-c__status[data-answer="Waiting"] { color: var(--accent); }
 .lk-c__status[data-answer="Skipped"] { font-weight: 400; color: var(--muted); }
 .lk-c__cat { font-weight: 400; }
 .lk-c__cat > i { width: 6px; height: 6px; border-radius: 99px; background: var(--border-tertiary, var(--border)); }
 .lk-c__cat[data-cat="INTERESTED"] > i { background: var(--accent); }
-.lk-c__subs { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
-.lk-c__sub { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 1.45; }
-.lk-c__sub .lk-c__meta { margin-top: 2px; gap: 4px 10px; min-height: 0; }
-.lk-c__sub--dm > div > div:first-child { color: var(--accent-soft-foreground); }
+/* Replies nest at the text column with smaller avatars; "— View N more replies" sits above them */
+.lk-c__subs { display: flex; flex-direction: column; gap: 12px; margin-top: 10px; }
+.lk-c__view { display: inline-flex; align-items: center; gap: 10px; width: fit-content; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.lk-c__view:hover { color: var(--foreground); }
+.lk-c__view > i { width: 24px; height: 1px; background: currentColor; opacity: 0.6; }
+.lk-c__sub { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; font-size: 14px; line-height: 1.45; }
+.lk-c__sub > div { min-width: 0; }
+.lk-c__subtext { word-break: break-word; }
+.lk-c__sub .lk-c__meta { margin-top: 2px; gap: 4px 12px; min-height: 0; }
+.lk-c__sub--you.lk-c__sub--dm .lk-c__subtext { color: var(--accent-soft-foreground); }
 .lk-c__how, .lk-c__label { display: inline-flex; align-items: center; gap: 4px; }
 .lk-c__label { color: var(--accent-soft-foreground); font-weight: 500; }
 .lk-c__dmlink { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: 4px; padding: 2px 8px; border-radius: 99px; background: var(--default); font-size: 12px; }
@@ -104,8 +125,9 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
 .lk-catpick button:hover { color: var(--foreground); }
 .lk-catpick button[aria-checked="true"] { background: var(--surface); color: var(--foreground); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
 
-/* The reply box under each waiting comment, nested like an Instagram reply */
-.lk-rb { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+/* The reply box under each waiting thread, at reply depth like an Instagram reply */
+.lk-rb { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.lk-rb__to { padding-left: 34px; font-size: 12px; color: var(--muted); }
 .lk-rb__row { display: flex; align-items: flex-end; gap: 6px; }
 .lk-rb__row > .lk-avatar { flex: none; margin: 0 4px 7px 0; }
 .lk-rb__field { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 38px; padding: 0 12px; border: 1px solid var(--separator); border-radius: 12px; background: var(--surface); transition: border-color 120ms, box-shadow 120ms; }
@@ -159,10 +181,12 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
   .lk-catchips { margin-left: 0; width: 100%; }
   .lk-posthead { grid-template-columns: 80px minmax(0, 1fr); padding: 16px; gap: 4px 14px; }
   .lk-posthead__img { width: 80px; height: 80px; }
+  .lk-posthead__who { flex-wrap: wrap; row-gap: 2px; }
+  .lk-posthead__ig { margin-left: 0; flex-basis: 100%; }
   .lk-comments { padding: 0 4px 12px; }
   .lk-c__more { padding-left: 12px; }
   .lk-rb__field textarea { font-size: 16px; } /* no zoom-on-focus on iPhone */
-  .lk-rb__foot, .lk-rb__err { padding-left: 0; }
+  .lk-rb__foot, .lk-rb__err, .lk-rb__to { padding-left: 0; }
   .lk-rb__confirm { margin-left: 0; }
   .lk-rb__row > .lk-avatar { display: none; }
   /* The field gets the full width; New draft, DM and Post sit under it on the right. */

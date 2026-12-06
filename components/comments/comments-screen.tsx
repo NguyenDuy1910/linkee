@@ -25,13 +25,13 @@ import { PostHead } from "./post-head";
 import type { CommentsScreenProps, ConvoView, PostView } from "./types";
 
 /**
- * Comments — built around posts. Pick a post on the left; on the right is the post and everyone who
- * commented. Every waiting comment has its reply box right under it, already holding an AI draft
- * (Pro, written one after another when the post opens). Answer by reading down the list and pressing
- * Post, or Post all for every ready draft at once.
+ * Comments — built around posts. Pick a post on the left; on the right is the post and its comment
+ * threads, as Instagram shows them. Every waiting thread has its reply box right under it, already
+ * holding an AI draft (Pro, written one after another when the post opens). Answer by reading down the
+ * list and pressing Post, or Post all for every ready draft at once.
  */
 
-const PAGE = 20; // waiting comments shown at once; "Show 20 more" reveals the next ones
+const PAGE = 20; // waiting threads shown at once; "Show 20 more" reveals the next ones
 type Filter = "ALL" | Category;
 type Box = { text: string; ai: boolean; edited: boolean };
 /** A reply box's words. `key` = the comment it answers, so a new comment starts fresh. */
@@ -142,7 +142,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
   const post = posts.find((p) => p.id === postId) ?? null;
   const ofPostAll = convos.filter((c) => c.postId === postId);
   const isTop = (c: ConvoView) => c.status === "WAITING" || stay.has(c.id);
-  // People waiting come first (anyone answered just now keeps their place); everyone else keeps Instagram's order.
+  // Waiting threads come first (one answered just now keeps its place); the rest keep Instagram's order.
   const ofPost = [...ofPostAll.filter(isTop), ...ofPostAll.filter((c) => !isTop(c))];
   const inTab = (c: ConvoView) => cat === "ALL" || c.category === cat;
   const limit = shown.post === postId && shown.cat === cat ? shown.n : PAGE;
@@ -396,6 +396,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
     if (!text || live.current.gen.has(id) || rowState[id] === "sending" || !connected) return;
     if (via === "dm" && (!c.dmAllowed || text.length > DM_MAX)) return; // never try a DM Instagram wouldn't deliver
     const wasWaiting = c.status === "WAITING";
+    const who = c.answerTo ?? c.person;
     clearTimeout(saveTimers.current.get(id));
     setSentVia((v) => ({ ...v, [id]: via }));
     setRowState((r) => ({ ...r, [id]: "sending" }));
@@ -410,7 +411,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
     if (wasWaiting) moveOn(c);
     notify({
       title: via === "dm" ? "DM sent" : "Reply posted",
-      description: via === "dm" ? `Delivered to ${c.person}'s Instagram messages.` : `Under ${c.person}'s comment on Instagram.`,
+      description: via === "dm" ? `Delivered to ${who}'s Instagram messages.` : `Replied to ${who} in the thread on Instagram.`,
       tone: "success",
       timeout: 2200,
     });
@@ -451,9 +452,9 @@ export function CommentsScreen(props: CommentsScreenProps) {
         setSendErr((e) => ({ ...e, [item.id]: r.error }));
       } else setRowState((s) => without(s, item.id));
     }
-    if (!bad) notify({ title: `${ok} ${ok === 1 ? "reply" : "replies"} posted`, description: "Each one is under that person's comment on Instagram.", tone: "success", timeout: 2800 });
+    if (!bad) notify({ title: `${ok} ${ok === 1 ? "reply" : "replies"} posted`, description: "Each one is in its thread on Instagram.", tone: "success", timeout: 2800 });
     else {
-      notify({ title: `${ok} posted, ${bad} didn't go through`, description: "Retry is under that comment.", tone: "warning", timeout: 4200 });
+      notify({ title: `${ok} posted, ${bad} didn't go through`, description: "Retry is under that thread.", tone: "warning", timeout: 4200 });
       requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-post-error] [data-retry]")?.focus({ preventScroll: true }));
     }
   }

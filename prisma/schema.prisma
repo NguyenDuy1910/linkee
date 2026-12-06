@@ -194,7 +194,7 @@ model SocialAccount {
   @@index([userId])
 }
 
-// ───────────────────────────── Comments (one conversation per person per post) ─────────────────────────────
+// ───────────────────────────── Comments (one conversation per comment thread) ─────────────────────────────
 
 enum ConvoCategory {
   INTERESTED
@@ -210,15 +210,17 @@ enum ConvoStatus {
   SKIPPED
 }
 
-/// One person on one post: their comments (InstagramComment), DMs (DirectMessage) and your
-/// replies (CommentReply), shown nested in Comments.
+/// One comment thread on a post, as Instagram shows it: the top-level comment, the replies under it
+/// (InstagramComment rows from other people, your CommentReply rows) and DMs (DirectMessage) with
+/// the person who started it.
 model Conversation {
   id                String        @id @default(cuid())
   userId            String
   socialAccountId   String
   postId            String
-  /// Commenter's Instagram id when known, else their username: one conversation per person.
-  personKey         String
+  /// Instagram id of the thread's top-level comment (a reply's parent): one conversation per thread.
+  threadKey         String
+  /// Who started the thread (top-level comment author; a replier until that comment is known).
   personUsername    String
   /// Instagram-scoped id for DMs (returned by the first private reply / incoming DM).
   dmRecipientId     String?
@@ -242,7 +244,7 @@ model Conversation {
   comments       InstagramComment[]
   directMessages DirectMessage[]
 
-  @@unique([postId, personKey])
+  @@unique([postId, threadKey])
   @@index([userId, status, lastActivityAt])
   @@index([socialAccountId, dmRecipientId])
 }
@@ -367,6 +369,28 @@ model AiSettings {
   updatedAt    DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum PromptKind {
+  /// Public reply under a comment (AI drafts and Auto-reply)
+  PUBLIC_REPLY
+  /// DM to a commenter
+  DM
+  /// Comment category (Interested / Questions / Feedback / Other)
+  CLASSIFY
+}
+
+/// Admin › Prompts: the editable instructions for one kind of AI call on one provider. Missing row =
+/// the built-in default. Tone, language, the creator's Reply style, the thread and the output
+/// format are always added by the app around these instructions.
+model AiPrompt {
+  provider     SocialProvider
+  kind         PromptKind
+  instructions String
+  updatedAt    DateTime       @updatedAt
+  updatedById  String?
+
+  @@id([provider, kind])
 }
 
 enum AiPurpose {

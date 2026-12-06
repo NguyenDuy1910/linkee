@@ -16,10 +16,11 @@ npm run dev                        # http://localhost:3000 (also starts the job 
   aren't configured are hidden.
 - Plans: everyone starts on Free. Admins switch plans in **Admin › Users** (`/admin`); outside the app,
   `npm run plan:set -- <email or username> PRO` does the same.
-- Admin (`/admin`: Overview, Users, Jobs, Settings) opens only for users with `isAdmin`; other people get 404.
+- Admin (`/admin`: Overview, Users, Jobs, Prompts, Settings) opens only for users with `isAdmin`; other people get 404.
   Grant the first admin in SQL (`UPDATE "User" SET "isAdmin" = true WHERE id = '…'`), then grant others
   in Admin › Users. Admin › Settings changes plan limits, the upgrade link, the AI switch and model, and
-  whether new sign-ups are open, without a deploy.
+  whether new sign-ups are open, without a deploy. Admin › Prompts edits the AI instructions per provider
+  (public reply, DM, comment category); the app always adds the Reply style, the thread and the output format.
 - Meta must reach the app over public HTTPS for webhooks and media publishing: use a tunnel
   (e.g. `cloudflared tunnel --url http://localhost:3000`) and set `APP_URL` to it.
 - Code map: the UI only talks to `lib/data/*` (domain types in `lib/data/types.ts`) and Server

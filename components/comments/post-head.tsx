@@ -1,8 +1,8 @@
 "use client";
 
-import { Check } from "@gravity-ui/icons";
+import { ArrowUpRightFromSquare, Check } from "@gravity-ui/icons";
 import { Button, Chip, Spinner } from "@heroui/react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { markPublishedAction, publishAgainAction, retryTargetAction } from "@/app/actions/posts";
 import { ConfirmDialog, UserAvatar, notify } from "@/components/ui";
 import { PROVIDER_LABELS } from "@/lib/publishing-rules";
@@ -70,7 +70,7 @@ function TargetStatus({
   );
 }
 
-/** The post at the top of its comments: what it is and where it's live, with inline fixes. */
+/** The post above its comments, as Instagram's post view shows it: owner and age, caption, where it's live. */
 export function PostHead({
   post,
   handle,
@@ -86,9 +86,21 @@ export function PostHead({
   const [retrying, setRetrying] = useState<string[]>([]);
   const [againFor, setAgainFor] = useState<string | null>(null);
   const [againPending, setAgainPending] = useState(false);
+  const [capOpen, setCapOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const capRef = useRef<HTMLParagraphElement>(null);
   const igLive = post.targets.some((t) => t.provider === "INSTAGRAM" && t.status === "PUBLISHED");
   const media = post.media[0];
   const thumb = media ? <MediaThumb media={media} /> : <span className="lk-posthead__noimg" />;
+
+  // "more" only when the caption is cut off (re-checked as the column resizes).
+  useLayoutEffect(() => {
+    const el = capRef.current;
+    if (!el || capOpen) return;
+    const ro = new ResizeObserver(() => setClamped(el.scrollHeight > el.clientHeight + 1));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [capOpen, post.caption]);
 
   async function retry(t: PostTarget) {
     setRetrying((r) => [...r, t.connectionId]);
@@ -121,11 +133,30 @@ export function PostHead({
       )}
       <div className="lk-posthead__body">
         <div className="lk-posthead__who">
-          <UserAvatar name={handle} src={avatarUrl} size={28} />
+          <UserAvatar name={handle} src={avatarUrl} size={32} />
           <strong>{handle}</strong>
-          <span className="lk-muted">· {post.when}</span>
+          <time className="lk-muted" dateTime={post.createdAt} title={post.when}>
+            · {post.age}
+          </time>
+          {igLive && permalink ? (
+            <a className="lk-posthead__ig" href={permalink} target="_blank" rel="noopener noreferrer">
+              View on Instagram
+              <ArrowUpRightFromSquare aria-hidden />
+            </a>
+          ) : null}
         </div>
-        <p className="lk-posthead__cap">{post.caption || "(No caption)"}</p>
+        {post.caption ? (
+          <div className="lk-posthead__capwrap">
+            <p ref={capRef} className="lk-posthead__cap" data-open={capOpen}>
+              <strong>{handle}</strong> {post.caption}
+            </p>
+            {clamped && !capOpen ? (
+              <button type="button" className="lk-posthead__more" onClick={() => setCapOpen(true)}>
+                more
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="lk-posthead__meta">
           {post.targets.map((t) => (
             <TargetStatus

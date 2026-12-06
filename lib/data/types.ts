@@ -131,8 +131,11 @@ export type ConvoStatus = "WAITING" | "REPLIED" | "SENT_DM" | "SKIPPED";
 export type SentBy = "YOU" | "AI_DRAFT" | "AUTO_REPLY" | "AUTOMATION";
 
 export type ConvoEvent =
-  | { id: string; type: "COMMENT"; text: string; at: string }
+  /** A comment by someone else: the thread's top-level comment (`root`) or a reply inside the thread. */
+  | { id: string; type: "COMMENT"; text: string; at: string; author: string; root: boolean }
+  /** A DM from the person who started the thread. */
   | { id: string; type: "DM_IN"; text: string; at: string }
+  /** Your public reply in the thread (always posted under the top-level comment, as Instagram does). */
   | { id: string; type: "REPLY"; text: string; at: string; by: SentBy }
   | { id: string; type: "DM_OUT"; text: string; at: string; by: SentBy; link: { title: string; url: string } | null };
 
@@ -142,13 +145,23 @@ export interface ReplyDraft {
   fromAi: boolean;
 }
 
-/** One person on one post: their comments and DMs, and your replies, nested. */
+/**
+ * One comment thread on a post, as Instagram shows it: the top-level comment, the replies under it
+ * (from anyone, including yours) and DMs with the person who started it. Events are chronological;
+ * the first is the top-level comment unless it was yours (then the thread starts with a reply).
+ */
 export interface Convo {
   id: string;
   userId: string;
   postId: string;
+  /** Who started the thread (author of the top-level comment). */
   person: string;
-  /** False when Instagram doesn't allow a DM to this person: no DM button. */
+  /**
+   * While Waiting: whose message the reply box answers (the newest one that needs you). Equals
+   * `person` unless someone else replied in the thread; then replies start with their @mention.
+   */
+  answerTo: string | null;
+  /** False when Instagram doesn't allow a DM to `answerTo` (or `person`): no DM button. */
   dmAllowed: boolean;
   category: Category;
   /** True when the creator corrected the category ("by you"). */
