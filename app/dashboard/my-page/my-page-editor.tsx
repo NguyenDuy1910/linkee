@@ -4,9 +4,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Keyboar
 import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CircleCheck, Copy, Eye, EyeSlash, Globe, Palette, PaperPlane, Plus, TrashBin, Xmark } from "@gravity-ui/icons";
+import { CircleCheck, Copy, Eye, EyeSlash, Globe, Palette, PaperPlane, Picture, Plus, TrashBin, Xmark } from "@gravity-ui/icons";
 import { Button, Chip } from "@heroui/react";
-import { BioBadge, BioFace, BioShell, HiddenMark } from "@/components/bio/bio-page";
+import { BioBadge, BioFace, BioShell, HiddenMark, OfferCard } from "@/components/bio/bio-page";
+import { BioSwitch, type BioTab } from "@/components/bio/bio-tabs";
 import { PageCard } from "@/components/bio/page-card";
 import { SocialIcon } from "@/components/bio/social-icon";
 import { resizeImage } from "@/components/bio/resize-image";
@@ -18,32 +19,46 @@ import { DesignSheet } from "@/app/dashboard/my-page/design-sheet";
 import {
   BIO_MAX,
   DISPLAY_NAME_MAX,
+  HIGHLIGHT_LABEL_MAX,
+  HIGHLIGHT_VALUE_MAX,
   LINK_TITLE_MAX,
+  MAX_HIGHLIGHTS,
   MAX_LINKS,
+  MAX_OFFERS,
   MAX_SOCIAL_LINKS,
+  OFFER_CODE_MAX,
+  OFFER_DESCRIPTION_MAX,
+  OFFER_TITLE_MAX,
   SOCIAL_PLATFORMS,
   checkLinkUrl,
   displayUrl,
+  isCalendarDay,
+  shownHighlights,
   socialLinkSchema,
   socialPlatformLabel,
   titleFromUrl,
   type SocialPlatform,
   type Theme,
 } from "@/lib/bio";
-import type { PageContent, PageLink } from "@/lib/data/types";
+import type { PageContent, PageHighlight, PageLink, PageOffer } from "@/lib/data/types";
 
 /**
  * My Page — the page is the editor. The page sits in a real-ratio card (375×812, scaled to fit,
  * scrolling inside) and every part is edited where it is: name and bio typed on the page, the photo
- * opens the file picker, a link turns into its own inline editor, “+ Add” turns into “Paste a link”,
- * the social icons open an inline list. Every edit lands in the draft (saved, debounced); Publish
- * puts it live, Discard (with Undo) drops it. Design is the one sheet. Drag links (or Alt+↑/↓) to reorder.
+ * opens the file picker, highlights are typed under the name, a link turns into its own inline editor,
+ * “+ Add” turns into “Paste a link”, the Links | Offers switch flips the list, an offer opens its own
+ * inline editor card, the social icons open an inline list. Every edit lands in the draft (saved,
+ * debounced); Publish puts it live, Discard (with Undo) drops it. Design is the one sheet. Drag links
+ * and offers (or Alt+↑/↓) to reorder.
  */
 
 type OpenEditor =
   | { kind: "link"; id: string; before: Pick<PageLink, "title" | "url" | "visible">; urlText: string; error: string | null }
   | { kind: "add"; value: string; error: string | null }
+  /** before: the offer as it was when the editor opened; null for a new one (Esc drops it). */
+  | { kind: "offer"; id: string; before: PageOffer | null; urlText: string; error: { field: "title" | "url"; message: string } | null }
   | { kind: "socials" };
+type List = "links" | "offers";
 
 const BEZEL = 8; // .lk-phone--canvas padding
 const SOCIAL_PLACEHOLDER: Record<SocialPlatform, string> = {
@@ -67,14 +82,15 @@ function canonical(value: unknown): string {
 
 const counterText = (len: number, max: number) => (max - len <= Math.max(10, Math.round(max * 0.1)) ? `${len}/${max}` : "");
 const newLinkId = () => `l_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const newOfferId = () => `o_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** The draft as the server stores it: valid social icons only, normalized. */
+/** The draft as the server stores it: valid social icons only, normalized; highlights with nothing typed dropped. */
 function toPayload(page: PageContent): PageContent {
   const socials = page.socials.flatMap((s) => {
     const parsed = socialLinkSchema.safeParse(s);
     return parsed.success ? [parsed.data] : [];
   });
-  return { ...page, socials };
+  return { ...page, socials, highlights: shownHighlights(page.highlights) };
 }
 
 export function MyPageEditor({
@@ -115,18 +131,22 @@ export function MyPageEditor({
   const [typing, setTyping] = useState(false);
   const [scale, setScale] = useState(0.8);
   const [reorderStatus, setReorderStatus] = useState("");
+  const [tab, setTab] = useState<BioTab>("links");
+  const [offerUploading, setOfferUploading] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const editorSlotRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const offerFileRef = useRef<HTMLInputElement>(null);
   const fieldBefore = useRef<string | null>(null);
 
   const dirty = canonical(toPayload(page)) !== canonical(live);
   const canAdd = page.links.length < MAX_LINKS;
+  const canAddOffer = page.offers.length < MAX_OFFERS;
   // Only worth saying when it blocks something; editable parts show themselves on hover/focus.
-  const note = canAdd ? null : `You've reached ${MAX_LINKS} links`;
+  const note = tab === "offers" ? (canAddOffer ? null : `You've reached ${MAX_OFFERS} offers`) : canAdd ? null : `You've reached ${MAX_LINKS} links`;
 
   const $ = (sel: string) => screenRef.current?.querySelector<HTMLElement>(sel) ?? null;
   const focusSoon = (sel: string) => setTimeout(() => $(sel)?.focus({ preventScroll: true }), 0);
@@ -171,6 +191,7 @@ export function MyPageEditor({
 
   // ── Inline editors: one open at a time ────────────────────────────────
   const updateLink = (id: string, patch: Partial<PageLink>) => setPage({ ...pageRef.current, links: pageRef.current.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
+  const updateOffer = (id: string, patch: Partial<PageOffer>) => setPage({ ...pageRef.current, offers: pageRef.current.offers.map((o) => (o.id === id ? { ...o, ...patch } : o)) });
 
   /** Closes the open editor. keep:false (Esc) puts a link back as it was and drops a half-typed new
    *  link. Returns false when it has to stay open: a URL that isn't one. */
@@ -192,6 +213,37 @@ export function MyPageEditor({
         }
         setOpen(null);
         if (refocus && l) focusSoon(`[data-edit-link="${l.id}"]`);
+        return true;
+      }
+      if (was.kind === "offer") {
+        const o = cur.offers.find((x) => x.id === was.id);
+        const blank = !!o && !o.title.trim() && !o.description.trim() && !o.code.trim() && !was.urlText.trim() && !o.imageUrl && !o.expiresAt;
+        // Esc puts an offer back as it was; a new offer goes away only while it's still blank (Esc on a
+        // filled-in new offer keeps it, so nothing typed is lost).
+        if (!o || (!keep && was.before) || (blank && !was.before)) {
+          if (o && was.before) updateOffer(o.id, was.before);
+          else if (o) setPage({ ...cur, offers: cur.offers.filter((x) => x.id !== o.id) });
+          setOpen(null);
+          if (refocus) focusSoon(o && was.before ? `[data-edit-offer="${o.id}"]` : '[data-edit="add-offer"]');
+          return true;
+        }
+        if (!o.title.trim()) {
+          setOpen({ ...was, error: { field: "title", message: "Add a title" } });
+          return false;
+        }
+        let url = "";
+        if (was.urlText.trim()) {
+          const checked = checkLinkUrl(was.urlText);
+          if ("error" in checked) {
+            setOpen({ ...was, error: { field: "url", message: checked.error } });
+            return false;
+          }
+          url = checked.url;
+        }
+        updateOffer(o.id, { url, title: o.title.trim() });
+        setOpen(null);
+        if (!was.before) setFlash(o.id);
+        if (refocus) focusSoon(`[data-edit-offer="${o.id}"]`);
         return true;
       }
       if (was.kind === "add") {
@@ -234,7 +286,10 @@ export function MyPageEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reads refs
     [],
   );
-  const errorField = () => $(openRef.current?.kind === "link" ? "#le-url" : "#add-url");
+  const errorField = () => {
+    const o = openRef.current;
+    return $(o?.kind === "link" ? "#le-url" : o?.kind === "offer" ? (o.error?.field === "title" ? "#oe-title" : "#oe-url") : "#add-url");
+  };
 
   function openEditor(next: OpenEditor, focusSel: string) {
     if (openRef.current && !closeEditor()) {
@@ -302,27 +357,40 @@ export function MyPageEditor({
     return () => visualViewport?.removeEventListener("resize", center);
   }, []);
 
-  // ── Photo ─────────────────────────────────────────────────────────────
-  async function onPhotoPicked(file: File | undefined) {
-    if (!file) return;
+  // ── Photo and offer images ────────────────────────────────────────────
+  /** Picked file → resized upload → its `/media/<key>` URL (null after telling why it didn't work). */
+  async function uploadImage(file: File | undefined, what: "photo" | "image"): Promise<string | null> {
+    if (!file) return null;
     if (!file.type.startsWith("image/")) {
       notify({ title: "Choose an image", description: "Use a JPG, PNG, WebP or GIF photo.", tone: "danger" });
-      return;
+      return null;
     }
-    let photo: Blob;
+    let blob: Blob;
     try {
-      photo = await resizeImage(file);
+      blob = await resizeImage(file);
     } catch {
-      notify({ title: "Couldn't read that photo", description: "Try a different image.", tone: "danger" });
-      return;
+      notify({ title: `Couldn't read that ${what}`, description: "Try a different image.", tone: "danger" });
+      return null;
     }
-    const uploaded = await uploadMedia(photo, "photo.jpg");
+    const uploaded = await uploadMedia(blob, `${what}.jpg`);
     if (!uploaded.ok) {
-      notify({ title: "Couldn't upload that photo", description: uploaded.error, tone: "danger" });
-      return;
+      notify({ title: `Couldn't upload that ${what}`, description: uploaded.error, tone: "danger" });
+      return null;
     }
-    setPage({ ...pageRef.current, avatarUrl: uploaded.data.url });
+    return uploaded.data.url;
+  }
+  async function onPhotoPicked(file: File | undefined) {
+    const url = await uploadImage(file, "photo");
+    if (!url) return;
+    setPage({ ...pageRef.current, avatarUrl: url });
     focusSoon('[data-edit="photo"]');
+  }
+  async function onOfferImagePicked(id: string, file: File | undefined) {
+    if (!file) return;
+    setOfferUploading(true);
+    const url = await uploadImage(file, "image");
+    setOfferUploading(false);
+    if (url) updateOffer(id, { imageUrl: url });
   }
   function removePhoto() {
     const was = pageRef.current.avatarUrl;
@@ -356,24 +424,119 @@ export function MyPageEditor({
       },
     });
   }
-  /** Moves a link; returns the previous order (for Undo) or null when nothing moved. */
-  function moveLink(id: string, to: number): string[] | null {
-    const links = pageRef.current.links.slice();
-    const from = links.findIndex((l) => l.id === id);
-    if (from === -1 || to === from || to < 0 || to >= links.length) return null;
-    const before = links.map((l) => l.id);
-    const [l] = links.splice(from, 1);
-    links.splice(to, 0, l);
-    setPage({ ...pageRef.current, links });
-    return before;
+  // ── Offers ────────────────────────────────────────────────────────────
+  function addOffer() {
+    if (openRef.current && !closeEditor()) {
+      errorField()?.focus();
+      return;
+    }
+    if (pageRef.current.offers.length >= MAX_OFFERS) return;
+    const offer: PageOffer = { id: newOfferId(), title: "", description: "", code: "", url: "", imageUrl: null, expiresAt: null, visible: true };
+    flushSync(() => setPage({ ...pageRef.current, offers: [...pageRef.current.offers, offer] }));
+    openEditor({ kind: "offer", id: offer.id, before: null, urlText: "", error: null }, "#oe-title");
+    $("[data-offer-editor]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
-  const undoOrder = (before: string[]) => setPage({ ...pageRef.current, links: pageRef.current.links.slice().sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id)) });
-  const toastMoved = (before: string[]) => notify({ title: "Link moved", timeout: 2400, action: { label: "Undo", onPress: () => undoOrder(before) } });
+  function removeOffer(id: string) {
+    const cur = pageRef.current;
+    const i = cur.offers.findIndex((o) => o.id === id);
+    if (i < 0) return;
+    const ed = openRef.current;
+    const editing = ed?.kind === "offer" && ed.id === id;
+    // Deleting from its editor: Undo brings the offer back as it was before the editor opened (a new one stays gone).
+    const gone = editing ? ed.before : cur.offers[i];
+    if (editing) setOpen(null);
+    const offers = cur.offers.filter((o) => o.id !== id);
+    setPage({ ...cur, offers });
+    const next = offers[i] ?? offers[i - 1];
+    focusSoon(next ? `[data-edit-offer="${next.id}"]` : '[data-edit="add-offer"]');
+    if (!gone) return;
+    notify({
+      title: `“${gone.title.trim() || "Offer"}” removed`,
+      action: {
+        label: "Undo",
+        onPress: () => {
+          const now = pageRef.current.offers.slice();
+          now.splice(Math.min(i, now.length), 0, gone);
+          setPage({ ...pageRef.current, offers: now });
+        },
+      },
+    });
+  }
+  function switchTab(next: BioTab) {
+    if (next === tab) return;
+    if (openRef.current && !closeEditor()) {
+      errorField()?.focus();
+      return;
+    }
+    setTab(next);
+  }
+
+  // ── Highlights ────────────────────────────────────────────────────────
+  const setHighlights = (highlights: PageHighlight[]) => setPage({ ...pageRef.current, highlights });
+  function addHighlight() {
+    const cur = pageRef.current.highlights;
+    if (cur.length >= MAX_HIGHLIGHTS) return;
+    flushSync(() => setHighlights([...cur, { value: "", label: "" }]));
+    $(`#hl-value-${cur.length}`)?.focus();
+  }
+  function removeHighlight(i: number) {
+    const cur = pageRef.current.highlights;
+    const gone = cur[i];
+    flushSync(() => setHighlights(cur.filter((_, k) => k !== i)));
+    ($(`#hl-value-${Math.min(i, cur.length - 2)}`) ?? $('[data-edit="add-highlight"]'))?.focus();
+    if (gone && (gone.value.trim() || gone.label.trim()))
+      notify({
+        title: "Highlight removed",
+        action: {
+          label: "Undo",
+          onPress: () => {
+            const now = pageRef.current.highlights.slice();
+            now.splice(Math.min(i, now.length), 0, gone);
+            setHighlights(now.slice(0, MAX_HIGHLIGHTS));
+          },
+        },
+      });
+  }
+  function highlightKeyDown(e: ReactKeyboardEvent<HTMLInputElement>, i: number, part: "value" | "label") {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (part === "value") $(`#hl-label-${i}`)?.focus();
+      else e.currentTarget.blur();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.currentTarget.blur();
+    }
+  }
+
+  // ── Reorder (links and offers) ────────────────────────────────────────
+  /** Applies a new order to one list. */
+  const reorderList = (list: List, order: <T extends { id: string }>(items: T[]) => T[]) => {
+    const cur = pageRef.current;
+    setPage(list === "links" ? { ...cur, links: order(cur.links) } : { ...cur, offers: order(cur.offers) });
+  };
+  /** Moves a link or an offer; returns the previous order (for Undo) or null when nothing moved. */
+  function moveItem(list: List, id: string, to: number): string[] | null {
+    const ids = pageRef.current[list].map((x) => x.id);
+    const from = ids.indexOf(id);
+    if (from === -1 || to === from || to < 0 || to >= ids.length) return null;
+    reorderList(list, (items) => {
+      const next = items.slice();
+      const [x] = next.splice(from, 1);
+      next.splice(to, 0, x);
+      return next;
+    });
+    return ids;
+  }
+  const undoOrder = (list: List, before: string[]) => reorderList(list, (items) => items.slice().sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id)));
+  const toastMoved = (list: List, before: string[]) =>
+    notify({ title: list === "links" ? "Link moved" : "Offer moved", timeout: 2400, action: { label: "Undo", onPress: () => undoOrder(list, before) } });
 
   // ── Reorder by drag (mouse: drag · touch: press and hold) ──────────────
   // Pointer distances are on screen; transforms are in the page's own 375px space (÷ scale).
   const drag = useRef<{
     el: HTMLElement;
+    list: List;
     id: string;
     x: number;
     y: number;
@@ -391,7 +554,7 @@ export function MyPageEditor({
     const st = drag.current;
     if (!st) return;
     st.active = true;
-    st.items = [...(screenRef.current?.querySelectorAll<HTMLElement>("[data-links] > [data-link]") ?? [])];
+    st.items = [...(screenRef.current?.querySelectorAll<HTMLElement>(`[data-reorder="${st.list}"] > [data-item]`) ?? [])];
     st.rects = st.items.map((x) => x.getBoundingClientRect());
     st.from = st.items.indexOf(st.el);
     st.el.dataset.dragging = "true";
@@ -401,9 +564,9 @@ export function MyPageEditor({
       /* pointer already released */
     }
   };
-  const onLinkPointerDown = (e: ReactPointerEvent<HTMLElement>, id: string) => {
+  const onItemPointerDown = (e: ReactPointerEvent<HTMLElement>, list: List, id: string) => {
     if (e.button !== 0) return;
-    const st = { el: e.currentTarget, id, x: e.clientX, y: e.clientY, pid: e.pointerId, mouse: e.pointerType === "mouse", active: false } as NonNullable<typeof drag.current>;
+    const st = { el: e.currentTarget, list, id, x: e.clientX, y: e.clientY, pid: e.pointerId, mouse: e.pointerType === "mouse", active: false } as NonNullable<typeof drag.current>;
     drag.current = st;
     if (!st.mouse) st.timer = setTimeout(() => drag.current === st && startDrag(), 350);
   };
@@ -422,7 +585,7 @@ export function MyPageEditor({
     const rects = st.rects!;
     const from = st.from!;
     st.el.style.transform = `translateY(${dy / scale}px)`;
-    // Slide the other links out of the way so the drop position is obvious.
+    // Slide the other items out of the way so the drop position is obvious.
     const h = rects[from].height + 12 * scale;
     const center = rects[from].top + rects[from].height / 2 + dy;
     st.to = from;
@@ -451,10 +614,10 @@ export function MyPageEditor({
     setTimeout(() => (suppressClick.current = false), 0);
     st.items!.forEach((x) => (x.style.transform = ""));
     delete st.el.dataset.dragging;
-    const before = st.to != null ? moveLink(st.id, st.to) : null;
-    if (before) toastMoved(before);
+    const before = st.to != null ? moveItem(st.list, st.id, st.to) : null;
+    if (before) toastMoved(st.list, before);
   };
-  // While a touch drag is active, the finger moves the link instead of scrolling the page.
+  // While a touch drag is active, the finger moves the item instead of scrolling the page.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -465,15 +628,15 @@ export function MyPageEditor({
     return () => root.removeEventListener("touchmove", onTouchMove);
   }, []);
 
-  function onLinkKeyDown(e: ReactKeyboardEvent, id: string) {
+  function onItemKeyDown(e: ReactKeyboardEvent, list: List, id: string) {
     if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
     e.preventDefault();
-    const i = pageRef.current.links.findIndex((l) => l.id === id);
-    const before = moveLink(id, i + (e.key === "ArrowUp" ? -1 : 1));
+    const i = pageRef.current[list].findIndex((x) => x.id === id);
+    const before = moveItem(list, id, i + (e.key === "ArrowUp" ? -1 : 1));
     if (!before) return;
-    focusSoon(`[data-edit-link="${id}"]`);
-    setReorderStatus(`Moved to position ${pageRef.current.links.findIndex((l) => l.id === id) + 1} of ${pageRef.current.links.length}.`);
-    toastMoved(before);
+    focusSoon(list === "links" ? `[data-edit-link="${id}"]` : `[data-edit-offer="${id}"]`);
+    setReorderStatus(`Moved to position ${pageRef.current[list].findIndex((x) => x.id === id) + 1} of ${pageRef.current[list].length}.`);
+    toastMoved(list, before);
   }
 
   // ── Page actions ──────────────────────────────────────────────────────
@@ -547,7 +710,7 @@ export function MyPageEditor({
     if (e.key === "Escape") {
       e.preventDefault();
       closeEditor({ keep: false, refocus: true });
-    } else if (e.key === "Enter" && t.matches("input, textarea")) {
+    } else if (e.key === "Enter" && t.matches("input, textarea") && !t.matches("[data-multiline]")) {
       e.preventDefault();
       if (!closeEditor({ refocus: true })) errorField()?.focus();
     }
@@ -609,7 +772,7 @@ export function MyPageEditor({
   );
 
   const linkEditor = (l: PageLink, o: Extract<OpenEditor, { kind: "link" }>) => (
-    <div key={l.id} ref={editorSlotRef} className="lk-bio__link lk-bio__led" data-link={l.id} data-link-editor={l.id} role="group" aria-label="Edit link" onKeyDown={editorKeyDown}>
+    <div key={l.id} ref={editorSlotRef} className="lk-bio__link lk-bio__led" data-item data-link={l.id} data-link-editor={l.id} role="group" aria-label="Edit link" onKeyDown={editorKeyDown}>
       <textarea
         className="lk-bio__led-title lk-bio__led-input"
         id="le-title"
@@ -662,17 +825,18 @@ export function MyPageEditor({
       key={l.id}
       type="button"
       className="lk-bio__link lk-bio__editable"
+      data-item
       data-link={l.id}
       data-edit-link={l.id}
       data-hidden={l.visible ? undefined : "true"}
       data-new={l.id === flash ? "true" : undefined}
       aria-label={`Edit ${l.title.trim() || displayUrl(l.url)}${l.visible ? "" : " (hidden)"}`}
       aria-describedby="reorder-hint"
-      onPointerDown={(e) => onLinkPointerDown(e, l.id)}
+      onPointerDown={(e) => onItemPointerDown(e, "links", l.id)}
       onContextMenu={(e) => {
         if (drag.current && !drag.current.mouse) e.preventDefault();
       }}
-      onKeyDown={(e) => onLinkKeyDown(e, l.id)}
+      onKeyDown={(e) => onItemKeyDown(e, "links", l.id)}
       onClick={(e) => {
         if (suppressClick.current) {
           suppressClick.current = false;
@@ -684,6 +848,213 @@ export function MyPageEditor({
     >
       {l.visible ? null : <HiddenMark />}
       <span>{l.title.trim() || displayUrl(l.url)}</span>
+    </button>
+  );
+
+  const offerEditor = (o: PageOffer, ed: Extract<OpenEditor, { kind: "offer" }>) => (
+    <div key={o.id} ref={editorSlotRef} className="lk-bio__offer lk-bio__led lk-bio__oed" data-item data-offer-editor={o.id} role="group" aria-label="Edit offer" onKeyDown={editorKeyDown}>
+      <div className="lk-bio__oed-top">
+        <div className="lk-bio__oed-imgwrap">
+          <button
+            type="button"
+            className="lk-bio__oed-img"
+            data-filled={o.imageUrl ? "true" : undefined}
+            aria-busy={offerUploading || undefined}
+            aria-label={o.imageUrl ? "Change image" : "Add image"}
+            title={o.imageUrl ? "Change image" : "Add image"}
+            onClick={() => !offerUploading && offerFileRef.current?.click()}
+          >
+            {o.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- uploads
+              <img src={o.imageUrl} alt="" />
+            ) : (
+              <span className="lk-bio__oed-img-label">
+                <Picture className="lk-icon" />
+                {offerUploading ? "Uploading…" : "Image"}
+              </span>
+            )}
+          </button>
+          {o.imageUrl ? (
+            <button type="button" className="lk-bio__photo-x" aria-label="Remove image" title="Remove image" onClick={() => updateOffer(o.id, { imageUrl: null })}>
+              <Xmark className="lk-icon" />
+            </button>
+          ) : null}
+          {/* Inside the editor, so picking a file doesn't count as a tap outside it. */}
+          <input ref={offerFileRef} type="file" accept="image/*" hidden onChange={(e) => void onOfferImagePicked(o.id, e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+        </div>
+        <textarea
+          className="lk-bio__led-title lk-bio__led-input"
+          id="oe-title"
+          rows={1}
+          maxLength={OFFER_TITLE_MAX}
+          placeholder="Title"
+          aria-label="Title"
+          aria-describedby="oe-err"
+          aria-invalid={ed.error?.field === "title" ? true : undefined}
+          autoComplete="off"
+          value={o.title}
+          onChange={(e) => {
+            updateOffer(o.id, { title: e.target.value.replace(/\s*\n\s*/g, " ") });
+            if (ed.error?.field === "title") setOpen({ ...ed, error: null });
+          }}
+        />
+      </div>
+      <textarea
+        className="lk-bio__oed-desc lk-bio__led-input"
+        id="oe-desc"
+        data-multiline
+        rows={1}
+        maxLength={OFFER_DESCRIPTION_MAX}
+        placeholder="Description (optional)"
+        aria-label="Description"
+        value={o.description}
+        onChange={(e) => updateOffer(o.id, { description: e.target.value })}
+      />
+      <input
+        className="lk-bio__oed-code lk-bio__led-input"
+        id="oe-code"
+        maxLength={OFFER_CODE_MAX}
+        placeholder="Code (optional)"
+        aria-label="Code"
+        autoCapitalize="characters"
+        spellCheck={false}
+        autoComplete="off"
+        value={o.code}
+        onChange={(e) => updateOffer(o.id, { code: e.target.value.replace(/\s+/g, " ") })}
+      />
+      <input
+        className="lk-bio__led-url lk-bio__led-input"
+        id="oe-url"
+        value={ed.urlText}
+        placeholder="Link (optional)"
+        aria-label="Link"
+        aria-describedby="oe-err"
+        inputMode="url"
+        autoCapitalize="none"
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={ed.error?.field === "url" ? true : undefined}
+        onChange={(e) => setOpen({ ...ed, urlText: e.target.value, error: ed.error?.field === "url" ? null : ed.error })}
+      />
+      <div className="lk-bio__oed-day">
+        <label htmlFor="oe-day">Ends on</label>
+        <input id="oe-day" type="date" value={o.expiresAt ?? ""} onChange={(e) => updateOffer(o.id, { expiresAt: isCalendarDay(e.target.value) ? e.target.value : null })} />
+        {o.expiresAt ? (
+          <button type="button" className="lk-bio__led-btn" aria-label="No end date" title="No end date" onClick={() => updateOffer(o.id, { expiresAt: null })}>
+            <Xmark className="lk-icon" />
+          </button>
+        ) : null}
+      </div>
+      <p className="lk-bio__err" id="oe-err" role="alert">
+        {ed.error?.message ?? ""}
+      </p>
+      <div className="lk-bio__led-row">
+        <button
+          type="button"
+          className="lk-bio__led-btn"
+          data-le="visible"
+          aria-pressed={o.visible}
+          aria-label="Show on page"
+          title={o.visible ? "Shown on your page" : "Hidden from visitors"}
+          onClick={() => updateOffer(o.id, { visible: !o.visible })}
+        >
+          {o.visible ? <Eye className="lk-icon" /> : <EyeSlash className="lk-icon" />}
+        </button>
+        <button type="button" className="lk-bio__led-btn" data-le="delete" aria-label="Delete offer" title="Delete offer" onClick={() => removeOffer(o.id)}>
+          <TrashBin className="lk-icon" />
+        </button>
+      </div>
+    </div>
+  );
+
+  const offerButton = (o: PageOffer) => (
+    <button
+      key={o.id}
+      type="button"
+      className="lk-bio__offer lk-bio__editable"
+      data-item
+      data-edit-offer={o.id}
+      data-hidden={o.visible ? undefined : "true"}
+      data-new={o.id === flash ? "true" : undefined}
+      aria-label={`Edit ${o.title.trim() || "offer"}${o.visible ? "" : " (hidden)"}`}
+      aria-describedby="offer-reorder-hint"
+      onPointerDown={(e) => onItemPointerDown(e, "offers", o.id)}
+      onContextMenu={(e) => {
+        if (drag.current && !drag.current.mouse) e.preventDefault();
+      }}
+      onKeyDown={(e) => onItemKeyDown(e, "offers", o.id)}
+      onClick={(e) => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          e.preventDefault();
+          return;
+        }
+        openEditor({ kind: "offer", id: o.id, before: o, urlText: o.url ? displayUrl(o.url) : "", error: null }, "#oe-title");
+      }}
+    >
+      <OfferCard offer={o} />
+      {o.visible ? null : (
+        <span className="lk-bio__offer-flag">
+          <EyeSlash className="lk-icon" />
+          Hidden
+        </span>
+      )}
+    </button>
+  );
+
+  const highlightsRow = page.highlights.length ? (
+    <ul
+      className="lk-bio__stats"
+      aria-label="Highlights"
+      onBlur={(e) => {
+        // Leaving the row drops highlights with nothing typed in.
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        const kept = shownHighlights(pageRef.current.highlights);
+        if (kept.length !== pageRef.current.highlights.length) setHighlights(kept);
+      }}
+    >
+      {page.highlights.map((h, i) => (
+        <li key={i} className="lk-bio__stat">
+          <input
+            id={`hl-value-${i}`}
+            className="lk-bio__stat-value lk-bio__stat-input"
+            maxLength={HIGHLIGHT_VALUE_MAX}
+            placeholder="90k views"
+            aria-label={`Highlight ${i + 1}`}
+            autoComplete="off"
+            value={h.value}
+            onChange={(e) => setHighlights(pageRef.current.highlights.map((x, k) => (k === i ? { ...x, value: e.target.value } : x)))}
+            onKeyDown={(e) => highlightKeyDown(e, i, "value")}
+          />
+          <input
+            id={`hl-label-${i}`}
+            className="lk-bio__stat-label lk-bio__stat-input"
+            maxLength={HIGHLIGHT_LABEL_MAX}
+            placeholder="in 30 days"
+            aria-label={`Highlight ${i + 1} label`}
+            autoComplete="off"
+            value={h.label}
+            onChange={(e) => setHighlights(pageRef.current.highlights.map((x, k) => (k === i ? { ...x, label: e.target.value } : x)))}
+            onKeyDown={(e) => highlightKeyDown(e, i, "label")}
+          />
+          <button type="button" className="lk-bio__stat-x" aria-label={`Remove highlight ${i + 1}`} title="Remove highlight" onClick={() => removeHighlight(i)}>
+            <Xmark className="lk-icon" />
+          </button>
+        </li>
+      ))}
+      {page.highlights.length < MAX_HIGHLIGHTS ? (
+        <li className="lk-bio__stat lk-bio__stat--add">
+          <button type="button" className="lk-bio__stat-add" data-edit="add-highlight" aria-label="Add a highlight" onClick={addHighlight}>
+            <Plus className="lk-icon" />
+            Add
+          </button>
+        </li>
+      ) : null}
+    </ul>
+  ) : (
+    <button type="button" className="lk-bio__ghost lk-bio__ghost--stats" data-edit="add-highlight" onClick={addHighlight}>
+      <Plus className="lk-icon" />
+      Highlights
     </button>
   );
 
@@ -741,7 +1112,7 @@ export function MyPageEditor({
           onPointerCancel={onPointerEnd}
         >
           <PageCard size="canvas" scale={scale} screenRef={screenRef}>
-            <BioShell theme={page.theme} mode="edit">
+            <BioShell theme={page.theme} mode="edit" backdrop={page.avatarUrl}>
               <div className="lk-bio__head">
                 <div className="lk-bio__photo">
                   <button type="button" className="lk-bio__avatar-wrap" data-edit="photo" aria-label={page.avatarUrl ? "Change photo" : "Add photo"} onClick={() => fileRef.current?.click()}>
@@ -754,39 +1125,61 @@ export function MyPageEditor({
                   ) : null}
                 </div>
                 {field("name", page.displayName, "Name", "Your name", DISPLAY_NAME_MAX, "lk-bio__name")}
+                {highlightsRow}
                 {field("bio", page.bio, "Bio", "Add a short bio", BIO_MAX, "lk-bio__text")}
               </div>
 
-              <div className="lk-bio__links" data-links>
-                {page.links.map((l) => (open?.kind === "link" && open.id === l.id ? linkEditor(l, open) : linkButton(l)))}
-                {canAdd ? (
-                  open?.kind === "add" ? (
-                    <div ref={editorSlotRef} className="lk-bio__add lk-bio__add--open" data-add-editor onKeyDown={editorKeyDown}>
-                      <input
-                        className="lk-bio__add-input"
-                        id="add-url"
-                        value={open.value}
-                        placeholder="Paste a link"
-                        aria-label="Paste a link"
-                        aria-describedby="add-err"
-                        inputMode="url"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        autoComplete="off"
-                        aria-invalid={open.error ? true : undefined}
-                        onChange={(e) => setOpen({ kind: "add", value: e.target.value, error: null })}
-                      />
-                      <p className="lk-bio__err" id="add-err" role="alert">
-                        {open.error ?? ""}
-                      </p>
-                    </div>
-                  ) : (
-                    <button type="button" className="lk-bio__add" data-edit="add" onClick={() => openEditor({ kind: "add", value: "", error: null }, "#add-url")}>
-                      <Plus className="lk-icon" />
-                      Add
-                    </button>
-                  )
-                ) : null}
+              <BioSwitch value={tab} onChange={switchTab} idBase="ed" />
+              <div className="lk-bio__panel" id="ed-panel" role="tabpanel" aria-labelledby={`ed-tab-${tab}`}>
+                {tab === "offers" ? (
+                  <>
+                    {page.offers.length ? (
+                      <div className="lk-bio__offers" data-reorder="offers">
+                        {page.offers.map((o) => (open?.kind === "offer" && open.id === o.id ? offerEditor(o, open) : offerButton(o)))}
+                      </div>
+                    ) : (
+                      <p className="lk-bio__offers-note">Add a discount code, a deal or a freebie. Visitors see it next to your links.</p>
+                    )}
+                    {canAddOffer ? (
+                      <button type="button" className="lk-bio__add" data-edit="add-offer" onClick={addOffer}>
+                        <Plus className="lk-icon" />
+                        Add offer
+                      </button>
+                    ) : null}
+                  </>
+                ) : (
+                  <div className="lk-bio__links" data-links data-reorder="links">
+                    {page.links.map((l) => (open?.kind === "link" && open.id === l.id ? linkEditor(l, open) : linkButton(l)))}
+                    {canAdd ? (
+                      open?.kind === "add" ? (
+                        <div ref={editorSlotRef} className="lk-bio__add lk-bio__add--open" data-add-editor onKeyDown={editorKeyDown}>
+                          <input
+                            className="lk-bio__add-input"
+                            id="add-url"
+                            value={open.value}
+                            placeholder="Paste a link"
+                            aria-label="Paste a link"
+                            aria-describedby="add-err"
+                            inputMode="url"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            autoComplete="off"
+                            aria-invalid={open.error ? true : undefined}
+                            onChange={(e) => setOpen({ kind: "add", value: e.target.value, error: null })}
+                          />
+                          <p className="lk-bio__err" id="add-err" role="alert">
+                            {open.error ?? ""}
+                          </p>
+                        </div>
+                      ) : (
+                        <button type="button" className="lk-bio__add" data-edit="add" onClick={() => openEditor({ kind: "add", value: "", error: null }, "#add-url")}>
+                          <Plus className="lk-icon" />
+                          Add
+                        </button>
+                      )
+                    ) : null}
+                  </div>
+                )}
               </div>
 
               <div className="lk-bio__socarea" ref={socialsOpen ? editorSlotRef : undefined}>
@@ -900,6 +1293,9 @@ export function MyPageEditor({
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onPhotoPicked(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
       <span id="reorder-hint" className="sr-only">
         Opens the link editor. To reorder, drag it, or press Alt with the up or down arrow.
+      </span>
+      <span id="offer-reorder-hint" className="sr-only">
+        Opens the offer editor. To reorder, drag it, or press Alt with the up or down arrow.
       </span>
       <span className="sr-only" aria-live="polite">
         {reorderStatus}

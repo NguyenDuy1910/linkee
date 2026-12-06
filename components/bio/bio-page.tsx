@@ -1,23 +1,46 @@
 import type { CSSProperties, ReactNode } from "react";
-import { EyeSlash } from "@gravity-ui/icons";
+import { Copy, EyeSlash } from "@gravity-ui/icons";
 import { ShareNodes } from "@/components/icons/share-nodes";
 import { SocialIcon } from "@/components/bio/social-icon";
-import { initials, socialPlatformLabel, themeVars, type Theme } from "@/lib/bio";
-import type { PageContent, PageLink } from "@/lib/data/types";
+import { BioTabs, OfferCode } from "@/components/bio/bio-tabs";
+import { formatOfferDay, initials, isOfferExpired, shownHighlights, shownOffers, socialPlatformLabel, themeVars, type SocialLink, type Theme } from "@/lib/bio";
+import type { PageContent, PageHighlight, PageLink, PageOffer } from "@/lib/data/types";
 
 /**
  * The creator page renderer (server-safe, no hooks), shared by the public page and every preview.
- * mode: "public" (the live page) · "preview" (inside a PageCard) · "thumb" (template thumbnail: static
- * markup, no links or headings, safe inside a radio option). My Page's editable canvas builds on the
- * exported pieces (BioShell, BioFace, BioBadge) so every mode wraps text identically.
+ * Top to bottom: Linkee mark (public) · Share · photo · name · highlights · bio · Links | Offers switch
+ * (only when an offer is shown) · links or offers · social icons · "Get yours like <name>".
+ * mode: "public" (the live page; the switch is a client component) · "preview" (inside a PageCard) ·
+ * "thumb" (template thumbnail: static markup, no links or headings, safe inside a radio option).
+ * My Page's editable canvas builds on the exported pieces so every mode wraps text identically.
  */
 export type BioMode = "public" | "preview" | "thumb" | "edit";
 
-export function BioShell({ theme, mode, share, children }: { theme: Theme; mode: BioMode; share?: ReactNode; children: ReactNode }) {
+export function BioShell({
+  theme,
+  mode,
+  share,
+  mark,
+  backdrop,
+  children,
+}: {
+  theme: Theme;
+  mode: BioMode;
+  share?: ReactNode;
+  /** Top-left Linkee mark (public page only). */
+  mark?: ReactNode;
+  /** The profile photo, drawn blurred behind the top of the page so it doesn't start empty. */
+  backdrop?: string | null;
+  children: ReactNode;
+}) {
   const cls = mode === "public" ? "lk-bio--page" : `lk-bio--phone${mode === "edit" ? " lk-bio--edit" : mode === "thumb" ? " lk-bio--thumb" : ""}`;
   return (
     <div className={`lk-bio ${cls}`} style={themeVars(theme) as CSSProperties}>
+      {backdrop && mode !== "thumb" ? (
+        <div className="lk-bio__backdrop" aria-hidden style={{ "--bio-photo": `url(${JSON.stringify(backdrop)})` } as CSSProperties} />
+      ) : null}
       <div className="lk-bio__inner">
+        {mark ?? null}
         {/* In the editor a drawn Share icon would look tappable and do nothing; Copy sits above the card. */}
         {mode === "edit"
           ? null
@@ -34,8 +57,97 @@ export function BioShell({ theme, mode, share, children }: { theme: Theme; mode:
 
 export function BioFace({ name, avatarUrl }: { name: string; avatarUrl: string | null }) {
   return (
-    // eslint-disable-next-line @next/next/no-img-element -- data: URLs
+    // eslint-disable-next-line @next/next/no-img-element -- uploads and external photos
     <span className="lk-bio__avatar">{avatarUrl ? <img src={avatarUrl} alt="" /> : initials(name)}</span>
+  );
+}
+
+/** Up to 3 creator-typed highlights: big value, small label. */
+export function BioHighlights({ highlights }: { highlights: PageHighlight[] }) {
+  const shown = shownHighlights(highlights);
+  if (!shown.length) return null;
+  return (
+    <ul className="lk-bio__stats" aria-label="Highlights">
+      {shown.map((h, i) => (
+        <li key={i} className="lk-bio__stat">
+          <span className="lk-bio__stat-value">{h.value}</span>
+          <span className="lk-bio__stat-label">{h.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Social icons as filled circles (theme text colour, base colour glyph). */
+export function BioSocials({ socials, linked }: { socials: SocialLink[]; linked: boolean }) {
+  const shown = socials.filter((s) => s.url.trim());
+  if (!shown.length) return null;
+  return (
+    <div className="lk-bio__socials">
+      {shown.map((s) =>
+        linked ? (
+          <a key={s.platform} className="lk-bio__social" href={s.url} aria-label={socialPlatformLabel(s.platform)} rel="noopener me">
+            <SocialIcon platform={s.platform} className="lk-icon" />
+          </a>
+        ) : (
+          <span key={s.platform} className="lk-bio__social">
+            <SocialIcon platform={s.platform} className="lk-icon" />
+          </span>
+        ),
+      )}
+    </div>
+  );
+}
+
+/**
+ * One offer: image left, title, description, "Ends Dec 31", code chip, "Get offer". `live` (public
+ * page) makes the code copyable and "Get offer" a link to `href`; otherwise everything is drawn but inert
+ * (previews and the editor).
+ */
+export function OfferCard({ offer, live = false, href, now }: { offer: PageOffer; live?: boolean; href?: string; now?: Date }) {
+  const ended = isOfferExpired(offer, now);
+  const code = offer.code.trim();
+  return (
+    <>
+      {offer.imageUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- uploads
+        <img className="lk-bio__offer-img" src={offer.imageUrl} alt="" />
+      ) : null}
+      <span className="lk-bio__offer-body">
+        <span className="lk-bio__offer-title">{offer.title.trim() || "Untitled offer"}</span>
+        {offer.description.trim() ? <span className="lk-bio__offer-desc">{offer.description}</span> : null}
+        {offer.expiresAt ? (
+          <span className="lk-bio__offer-ends" data-ended={ended ? "true" : undefined}>
+            {ended ? "Ended" : "Ends"} {formatOfferDay(offer.expiresAt, now)}
+          </span>
+        ) : null}
+        {code || offer.url ? (
+          <span className="lk-bio__offer-actions">
+            {code ? (
+              live ? (
+                <OfferCode code={code} />
+              ) : (
+                <span className="lk-bio__code">
+                  <span className="lk-bio__code-text">{code}</span>
+                  <span className="lk-bio__code-state" aria-hidden>
+                    <Copy className="lk-icon" />
+                  </span>
+                </span>
+              )
+            ) : null}
+            {offer.url ? (
+              live && href ? (
+                <a className="lk-bio__offer-cta" href={href} rel="noopener">
+                  Get offer
+                </a>
+              ) : (
+                <span className="lk-bio__offer-cta">Get offer</span>
+              )
+            ) : null}
+          </span>
+        ) : null}
+      </span>
+    </>
   );
 }
 
@@ -71,6 +183,18 @@ export function HiddenMark() {
   );
 }
 
+/** The switch as previews draw it: Links selected, not interactive. */
+function StaticSwitch() {
+  return (
+    <div className="lk-bio__switch" aria-hidden>
+      <span className="lk-bio__switch-opt" aria-selected="true">
+        Links
+      </span>
+      <span className="lk-bio__switch-opt">Offers</span>
+    </div>
+  );
+}
+
 export function BioPage({
   page,
   mode,
@@ -78,6 +202,7 @@ export function BioPage({
   share,
   badgeHref = "/",
   linkHref = (l) => `/go/${l.id}`,
+  offerHref = (o) => `/go/o/${o.id}`,
 }: {
   page: PageContent;
   mode: Exclude<BioMode, "edit">;
@@ -85,72 +210,81 @@ export function BioPage({
   shareUrl?: string;
   /** Replaces the drawn Share button (e.g. a client component on the public page). */
   share?: ReactNode;
+  /** Where the badge and the Linkee mark go. */
   badgeHref?: string;
   linkHref?: (link: PageLink) => string;
+  offerHref?: (offer: PageOffer) => string;
 }) {
   const thumb = mode === "thumb";
+  const live = mode === "public";
   const name = page.displayName.trim() || "Your name";
   const links = page.links.filter((l) => l.visible && l.title.trim()).slice(0, thumb ? 4 : undefined);
-  const socials = page.socials.filter((s) => s.url.trim());
+  const offers = shownOffers(page.offers);
   const shareEl =
     share ??
-    (mode === "public" ? (
+    (live ? (
       <button type="button" className="lk-bio__share" data-bio-share={shareUrl ?? ""} aria-label="Share this page">
         <ShareNodes className="lk-icon" />
       </button>
     ) : undefined);
+  const mark = live ? (
+    <a className="lk-bio__mark" href={badgeHref} aria-label="Linkee">
+      L
+    </a>
+  ) : undefined;
+
+  const linkList = links.length ? (
+    thumb ? (
+      <div className="lk-bio__links">
+        {links.map((l) => (
+          <span key={l.id} className="lk-bio__link">
+            {l.title}
+          </span>
+        ))}
+      </div>
+    ) : (
+      <nav className="lk-bio__links" aria-label="Links">
+        {links.map((l) => (
+          <a key={l.id} className="lk-bio__link" href={live ? linkHref(l) : undefined} rel="noopener">
+            {l.title}
+          </a>
+        ))}
+      </nav>
+    )
+  ) : mode === "preview" ? (
+    <div className="lk-bio__empty">Your links will appear here</div>
+  ) : null;
+
+  const offerList = (
+    <ul className="lk-bio__offers" aria-label="Offers">
+      {offers.map((o) => (
+        <li key={o.id} className="lk-bio__offer">
+          <OfferCard offer={o} live={live} href={live && o.url ? offerHref(o) : undefined} />
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
-    <BioShell theme={page.theme} mode={mode} share={shareEl}>
+    <BioShell theme={page.theme} mode={mode} share={shareEl} mark={mark} backdrop={page.avatarUrl}>
       <BioFace name={name} avatarUrl={page.avatarUrl} />
-      {thumb ? (
-        <>
-          <div className="lk-bio__name">{name}</div>
-          {page.bio.trim() ? <div className="lk-bio__text">{page.bio}</div> : null}
-        </>
-      ) : (
-        <>
-          <h1 className="lk-bio__name">{name}</h1>
-          {page.bio.trim() ? <p className="lk-bio__text">{page.bio}</p> : null}
-        </>
-      )}
-      {links.length ? (
-        thumb ? (
-          <div className="lk-bio__links">
-            {links.map((l) => (
-              <span key={l.id} className="lk-bio__link">
-                {l.title}
-              </span>
-            ))}
-          </div>
+      {thumb ? <div className="lk-bio__name">{name}</div> : <h1 className="lk-bio__name">{name}</h1>}
+      <BioHighlights highlights={page.highlights} />
+      {page.bio.trim() ? thumb ? <div className="lk-bio__text">{page.bio}</div> : <p className="lk-bio__text">{page.bio}</p> : null}
+      {offers.length ? (
+        live ? (
+          <BioTabs links={linkList} offers={offerList} defaultTab={links.length ? "links" : "offers"} />
         ) : (
-          <nav className="lk-bio__links" aria-label="Links">
-            {links.map((l) => (
-              <a key={l.id} className="lk-bio__link" href={mode === "public" ? linkHref(l) : undefined} rel="noopener">
-                {l.title}
-              </a>
-            ))}
-          </nav>
+          <>
+            <StaticSwitch />
+            {linkList}
+          </>
         )
-      ) : mode === "preview" ? (
-        <div className="lk-bio__empty">Your links will appear here</div>
-      ) : null}
-      {socials.length ? (
-        <div className="lk-bio__socials">
-          {socials.map((s) =>
-            mode === "public" ? (
-              <a key={s.platform} className="lk-bio__social" href={s.url} aria-label={socialPlatformLabel(s.platform)} rel="noopener me">
-                <SocialIcon platform={s.platform} className="lk-icon" />
-              </a>
-            ) : (
-              <span key={s.platform} className="lk-bio__social">
-                <SocialIcon platform={s.platform} className="lk-icon" />
-              </span>
-            ),
-          )}
-        </div>
-      ) : null}
-      <BioBadge name={name} href={mode === "public" ? badgeHref : undefined} />
+      ) : (
+        linkList
+      )}
+      <BioSocials socials={page.socials} linked={live} />
+      <BioBadge name={name} href={live ? badgeHref : undefined} />
     </BioShell>
   );
 }

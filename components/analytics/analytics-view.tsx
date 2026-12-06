@@ -149,10 +149,15 @@ export function AnalyticsView({ summary }: { summary: AnalyticsSummary }) {
           <tbody>
             {topLinks.length ? (
               topLinks.map((l) => (
-                <tr key={l.linkId} data-hidden={l.visible ? undefined : "true"}>
+                <tr key={`${l.kind}-${l.linkId}`} data-hidden={l.visible ? undefined : "true"}>
                   <th scope="row">
                     <span className="lk-toplinks__name">
                       <span className="lk-ellipsis">{l.title}</span>
+                      {l.kind === "offer" && (
+                        <HeroChip size="sm" color="accent" variant="soft">
+                          Offer
+                        </HeroChip>
+                      )}
                       {!l.visible && (
                         <HeroChip size="sm">
                           <EyeSlash aria-hidden />

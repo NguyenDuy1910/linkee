@@ -25,7 +25,7 @@ export function postWhen(iso: string, now: number): string {
   return `${date(t)}, ${time(t)}`;
 }
 
-/** Instagram-style age: "now" · "4m" · "2h" · "1d" · "Nov 1" */
+/** Instagram-style age: "now" · "5m" · "3h" · "2d" · "1w" (weeks from then on, as Instagram does). */
 export function eventAge(iso: string, now: number): string {
   const t = new Date(iso).getTime();
   const diff = Math.max(0, now - t);
@@ -33,14 +33,17 @@ export function eventAge(iso: string, now: number): string {
   if (diff < 60 * MIN) return `${Math.floor(diff / MIN)}m`;
   if (diff < DAY) return `${Math.floor(diff / (60 * MIN))}h`;
   if (diff < 7 * DAY) return `${Math.floor(diff / DAY)}d`;
-  return date(new Date(t));
+  return `${Math.floor(diff / (7 * DAY))}w`;
 }
 
-/** Posts and conversations with their time labels, as of now. */
+/** The exact time, for tooltips: "Dec 4, 2026, 8:05 AM". */
+export const exactTime = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+
+/** Posts and comment threads with their time labels, as of now. */
 export function withTimeLabels(posts: Post[], convos: Convo[]): { posts: PostView[]; convos: ConvoView[] } {
   const now = Date.now();
   return {
-    posts: posts.map((p) => ({ ...p, when: postWhen(p.createdAt, now) })),
-    convos: convos.map((c) => ({ ...c, events: c.events.map((e) => ({ ...e, age: eventAge(e.at, now) })) })),
+    posts: posts.map((p) => ({ ...p, when: postWhen(p.createdAt, now), age: eventAge(p.createdAt, now) })),
+    convos: convos.map((c) => ({ ...c, events: c.events.map((e) => ({ ...e, age: eventAge(e.at, now), exact: exactTime(e.at) })) })),
   };
 }

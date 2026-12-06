@@ -21,7 +21,9 @@
   .lk-admin__back { order: 2; margin: 0 0 0 auto; height: 32px; padding: 0 8px; font-size: 13px; }
   .lk-admin__nav { order: 3; flex: 1 0 100%; flex-direction: row; gap: 4px; overflow-x: auto; padding: 6px 0 10px; scrollbar-width: none; }
   .lk-admin__nav::-webkit-scrollbar { display: none; }
-  .lk-admin__nav .lk-admin__navitem { flex: 1 0 auto; justify-content: center; height: 34px; padding: 0 8px; border-radius: 99px; gap: 5px; font-size: 13px; }
+  .lk-admin__nav .lk-admin__navitem { flex: 1 0 auto; justify-content: center; height: 34px; padding: 0 10px; border-radius: 99px; gap: 5px; font-size: 13px; }
+  /* Five items fit 390px only as words; the sidebar keeps the icons. */
+  .lk-admin__nav .lk-admin__navitem > .lk-icon { display: none; }
   .lk-admin__badge { margin-left: 1px; min-width: 18px; height: 18px; padding: 0 5px; }
   .lk-admin__main { padding: 20px 16px 120px; }
 }
@@ -198,3 +200,14 @@ a.lk-admin-urow:focus-visible { border-radius: 0; }
   .lk-admin-config__value { justify-self: start; max-width: 100%; }
   .lk-admin-savebar { left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* ── Prompts ───────────────────────────────────────────────────────────────── */
+.lk-admin-prompts { max-width: 760px; }
+.lk-admin-prompts__tabs { display: flex; flex-direction: column; gap: 16px; }
+.lk-admin-prompts__panel { display: flex; flex-direction: column; gap: 12px; padding: 0; }
+.lk-admin-prompts__note { margin: 0; }
+.card.lk-admin-prompt { gap: 12px; }
+.lk-admin-prompt__head { display: flex; align-items: flex-start; gap: 12px; }
+.lk-admin-prompt__head p { margin: 2px 0 0; }
+.lk-admin-prompt__field .lk-box textarea.lk-box__input { font-size: 14px; line-height: 1.5; min-height: 120px; max-height: 480px; field-sizing: content; }
+.lk-admin-prompt__actions { display: flex; justify-content: flex-end; gap: 8px; }

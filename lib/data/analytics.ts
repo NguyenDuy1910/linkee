@@ -19,10 +19,14 @@ export async function getAnalytics(userId: string, range: AnalyticsRange): Promi
 
   const page = await db.bioPage.findUnique({
     where: { userId },
-    select: { id: true, links: { orderBy: { position: "asc" }, select: { id: true, title: true, url: true, isActive: true } } },
+    select: {
+      id: true,
+      links: { orderBy: { position: "asc" }, select: { id: true, title: true, url: true, isActive: true } },
+      offers: { orderBy: { position: "asc" }, select: { id: true, title: true, isActive: true } },
+    },
   });
 
-  const [rows, linkClicks] = page
+  const [rows, linkClicks, offerClicks] = page
     ? await Promise.all([
         db.pageDayStat.findMany({ where: { pageId: page.id, day: { gte: prevStart, lte: today } }, select: { day: true, views: true, clicks: true } }),
         db.linkDayStat.groupBy({
@@ -30,8 +34,13 @@ export async function getAnalytics(userId: string, range: AnalyticsRange): Promi
           where: { link: { pageId: page.id }, day: { gte: start, lte: today } },
           _sum: { clicks: true },
         }),
+        db.offerDayStat.groupBy({
+          by: ["offerId"],
+          where: { offer: { pageId: page.id }, day: { gte: start, lte: today } },
+          _sum: { clicks: true },
+        }),
       ])
-    : [[], []];
+    : [[], [], []];
 
   const byDay = new Map(rows.map((r) => [dayKey(r.day), r]));
   const days: DayStat[] = [];
@@ -47,9 +56,12 @@ export async function getAnalytics(userId: string, range: AnalyticsRange): Promi
   const totals = { views: days.reduce((n, d) => n + d.views, 0), clicks: days.reduce((n, d) => n + d.clicks, 0) };
 
   const clicksByLink = new Map(linkClicks.map((l) => [l.linkId, l._sum.clicks ?? 0]));
-  const topLinks: LinkStat[] = (page?.links ?? [])
-    .map((l) => ({ linkId: l.id, title: l.title || l.url, visible: l.isActive, clicks: clicksByLink.get(l.id) ?? 0 }))
-    .sort((a, b) => b.clicks - a.clicks);
+  const clicksByOffer = new Map(offerClicks.map((o) => [o.offerId, o._sum.clicks ?? 0]));
+  // Links and offers together; offers are labelled as such.
+  const topLinks: LinkStat[] = [
+    ...(page?.links ?? []).map((l) => ({ linkId: l.id, kind: "link" as const, title: l.title || l.url, visible: l.isActive, clicks: clicksByLink.get(l.id) ?? 0 })),
+    ...(page?.offers ?? []).map((o) => ({ linkId: o.id, kind: "offer" as const, title: o.title, visible: o.isActive, clicks: clicksByOffer.get(o.id) ?? 0 })),
+  ].sort((a, b) => b.clicks - a.clicks);
 
   return { range, days, totals, previous, topLinks };
 }

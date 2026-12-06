@@ -2,6 +2,7 @@
 
 import { ArrowsRotateRight, CircleExclamation, Envelope, Link as LinkIcon, Lock, Sparkles, Thunderbolt } from "@gravity-ui/icons";
 import { Button, Spinner } from "@heroui/react";
+import { useState } from "react";
 import { UserAvatar } from "@/components/ui";
 import { CATEGORIES, categoryLabel, DM_MAX, isIncoming, REPLY_MAX, type ReplyMode } from "@/lib/data/comment-rules";
 import type { Category, ConvoStatus } from "@/lib/data/types";
@@ -22,12 +23,44 @@ export function Writing({ label }: { label: string }) {
   );
 }
 
-const ANSWER: Record<Exclude<ConvoStatus, "WAITING">, string> = { REPLIED: "Replied", SENT_DM: "Sent as DM", SKIPPED: "Skipped" };
+const STATUS: Record<ConvoStatus, string> = { WAITING: "Waiting", REPLIED: "Replied", SENT_DM: "Sent as DM", SKIPPED: "Skipped" };
+/** Replies shown under a collapsed thread (the newest ones), as Instagram does. */
+const SHOWN = 2;
 
 /** Label under a sent reply: who wrote it. */
 function sentLabel(e: EventView): string {
   if (e.type !== "REPLY" && e.type !== "DM_OUT") return "";
   return e.by === "AUTOMATION" ? "Automation" : e.by === "AUTO_REPLY" ? "Auto-reply" : e.by === "AI_DRAFT" ? "AI draft" : "";
+}
+
+/** Who wrote an event: the commenter's own username, or you for replies and DMs you sent. */
+function authorOf(e: EventView, c: ConvoView, handle: string): { name: string; you: boolean } {
+  if (e.type === "COMMENT") return { name: e.author, you: false };
+  if (e.type === "DM_IN") return { name: c.person, you: false };
+  return { name: handle, you: true };
+}
+
+/** While Waiting: the message the reply box answers (the newest one from `answerTo`). */
+function answeredId(c: ConvoView): string | null {
+  if (c.status !== "WAITING") return null;
+  const incoming = c.events.filter(isIncoming);
+  const who = c.answerTo ?? c.person;
+  const theirs = incoming.findLast((e) => (e.type === "COMMENT" ? e.author : c.person) === who);
+  return (theirs ?? incoming.at(-1))?.id ?? null;
+}
+
+// @mentions, the way Instagram highlights them (not inside emails like a@b.com).
+const MENTION = /((?<![\w@])@[A-Za-z0-9_](?:[A-Za-z0-9._]*[A-Za-z0-9_])?)/;
+function Text({ text }: { text: string }) {
+  return text.split(MENTION).map((part, i) =>
+    i % 2 ? (
+      <span key={i} className="lk-c__at">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
 }
 
 export interface ReplyBoxState {
@@ -76,23 +109,40 @@ interface CommentItemProps {
   on: CommentHandlers;
 }
 
-/** One person on the post: their comment, nested follow-ups and replies, then the reply box. */
+/**
+ * One comment thread, as Instagram shows it: the top-level comment, the replies nested under it (the
+ * newest two, with "View N more replies" for the rest), then the reply box at reply depth.
+ */
 export function CommentItem({ c, handle, avatarUrl, active, catEditing, box, pro, ai, broken, aiLeft, on }: CommentItemProps) {
-  const first = c.events.find(isIncoming) ?? c.events[0];
-  const rest = c.events.filter((e) => e !== first);
+  const [expanded, setExpanded] = useState(false);
+  const root = c.events.find((e) => e.type === "COMMENT" && e.root);
+  // The top-level comment was yours: the thread opens with the first reply to it.
+  const head = root ?? c.events[0];
+  const who = head ? authorOf(head, c, handle) : { name: c.person, you: false };
+  const headLabel = head ? sentLabel(head) : "";
+  const replies = c.events.filter((e) => e !== head);
+  const answered = answeredId(c);
+  const shown = expanded ? replies : replies.filter((e, i) => i >= replies.length - SHOWN || e.id === answered);
+  const hidden = replies.length - shown.length;
   const waiting = c.status === "WAITING";
-  const status = c.status === "WAITING" ? null : ANSWER[c.status];
+  const status = STATUS[c.status];
+  const reply = () => (box ? document.getElementById(`rb-${c.id}`)?.focus() : on.onReply(c.id));
 
   return (
     <article className="lk-c" data-cmt={c.id} data-todo={waiting} data-active={active} tabIndex={-1}>
       {waiting ? <span className="lk-c__dot" title="Waiting" /> : null}
-      <UserAvatar name={c.person} size={32} />
+      <UserAvatar name={who.name} src={who.you ? avatarUrl : null} size={32} />
       <div className="lk-c__body">
+        {head && !root ? <div className="lk-c__ctx">Reply to your comment</div> : null}
         <div className="lk-c__text">
-          <strong>{c.person}</strong> {first?.text}
+          <strong>{who.name}</strong> {head ? <Text text={head.text} /> : null}
         </div>
         <div className="lk-c__meta">
-          <span>{first?.age}</span>
+          {head ? <time title={head.exact}>{head.age}</time> : null}
+          <button type="button" className="lk-c__act lk-c__act--reply" onClick={reply}>
+            Reply
+          </button>
+          {headLabel ? <SentChip label={headLabel} /> : null}
           {catEditing ? (
             <span className="lk-catpick" role="radiogroup" aria-label="Category">
               {CATEGORIES.map((o) => (
@@ -115,21 +165,20 @@ export function CommentItem({ c, handle, avatarUrl, active, catEditing, box, pro
               {categoryLabel(c.category)}
             </button>
           )}
-          {status ? (
-            <span className="lk-c__status" data-answer={status}>
-              {status}
-            </span>
-          ) : null}
-          {status && !box ? (
-            <button type="button" className="lk-c__act lk-c__act--reply" onClick={() => on.onReply(c.id)}>
-              Reply
-            </button>
-          ) : null}
+          <span className="lk-c__status" data-answer={status}>
+            {status}
+          </span>
         </div>
-        {rest.length ? (
+        {replies.length ? (
           <div className="lk-c__subs">
-            {rest.map((e) => (
-              <FollowUp key={e.id} e={e} person={c.person} handle={handle} avatarUrl={avatarUrl} />
+            {hidden > 0 || (expanded && replies.length > SHOWN) ? (
+              <button type="button" className="lk-c__view" aria-expanded={expanded} onClick={() => setExpanded((x) => !x)}>
+                <i aria-hidden />
+                {expanded ? "Hide replies" : `View ${hidden} more ${hidden === 1 ? "reply" : "replies"}`}
+              </button>
+            ) : null}
+            {shown.map((e) => (
+              <ThreadReply key={e.id} e={e} c={c} handle={handle} avatarUrl={avatarUrl} />
             ))}
           </div>
         ) : null}
@@ -139,60 +188,49 @@ export function CommentItem({ c, handle, avatarUrl, active, catEditing, box, pro
   );
 }
 
-/** Their follow-ups and your replies nest under the comment, the way Instagram shows them. */
-function FollowUp({ e, person, handle, avatarUrl }: { e: EventView; person: string; handle: string; avatarUrl: string | null }) {
-  if (e.type === "COMMENT" || e.type === "DM_IN") {
-    return (
-      <div className="lk-c__sub">
-        <UserAvatar name={person} size={24} />
-        <div>
-          <div>
-            <strong>{person}</strong> {e.text}
-          </div>
-          <div className="lk-c__meta">
-            {e.type === "DM_IN" ? <span>DM</span> : null}
-            <span>{e.age}</span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  const dm = e.type === "DM_OUT";
+function SentChip({ label }: { label: string }) {
+  return (
+    <span className="lk-c__label" data-label={label}>
+      {label === "Automation" ? <Thunderbolt aria-hidden /> : <Sparkles aria-hidden />}
+      {label}
+    </span>
+  );
+}
+
+/** A reply inside the thread: its own author's name and photo; yours carry who wrote them; DMs are marked. */
+function ThreadReply({ e, c, handle, avatarUrl }: { e: EventView; c: ConvoView; handle: string; avatarUrl: string | null }) {
+  const who = authorOf(e, c, handle);
+  const dm = e.type === "DM_IN" || e.type === "DM_OUT";
   const label = sentLabel(e);
   return (
-    <div className={`lk-c__sub lk-c__sub--you${dm ? " lk-c__sub--dm" : ""}`}>
-      <UserAvatar name={handle} src={avatarUrl} size={24} />
+    <div className={`lk-c__sub${who.you ? " lk-c__sub--you" : ""}${dm ? " lk-c__sub--dm" : ""}`}>
+      <UserAvatar name={who.name} src={who.you ? avatarUrl : null} size={24} />
       <div>
-        <div>
-          <strong>{handle}</strong> {e.text}
+        <div className="lk-c__subtext">
+          <strong>{who.name}</strong> <Text text={e.text} />
         </div>
-        {dm && e.link ? (
+        {e.type === "DM_OUT" && e.link ? (
           <div className="lk-c__dmlink">
             <LinkIcon aria-hidden />
             {e.link.title}
           </div>
         ) : null}
         <div className="lk-c__meta">
+          <time title={e.exact}>{e.age}</time>
           {dm ? (
             <span className="lk-c__how">
               <Envelope aria-hidden />
               DM
             </span>
           ) : null}
-          {label ? (
-            <span className="lk-c__label" data-label={label}>
-              {label === "Automation" ? <Thunderbolt aria-hidden /> : <Sparkles aria-hidden />}
-              {label}
-            </span>
-          ) : null}
-          <span>{e.age}</span>
+          {label ? <SentChip label={label} /> : null}
         </div>
       </div>
     </div>
   );
 }
 
-/** The reply box under a comment: one draft, sent with Post (under the comment) or DM; New draft, Skip. */
+/** The reply box under a thread, at reply depth: one draft, sent with Post (in the thread) or DM; New draft, Skip. */
 function ReplyBox({
   c,
   box,
@@ -215,6 +253,7 @@ function ReplyBox({
   on: CommentHandlers;
 }) {
   const id = c.id;
+  const to = c.answerTo ?? c.person;
   const empty = broken || box.writing || box.sending || !box.text.trim();
   const tooLongForDm = box.text.trim().length > DM_MAX;
   const spin = (label: string) => (
@@ -245,10 +284,16 @@ function ReplyBox({
           </Button>
         </div>
       ) : null}
+      {/* The server starts the public reply with this @mention; the box never adds it. */}
+      {c.answerTo && c.answerTo !== c.person ? (
+        <div className="lk-rb__to">
+          Replying to <span className="lk-c__at">@{c.answerTo}</span>
+        </div>
+      ) : null}
       <div className="lk-rb__row">
         <UserAvatar name={handle} src={avatarUrl} size={24} />
         <label className="lk-vh" htmlFor={`rb-${id}`}>
-          Reply to {c.person}
+          Reply to {to}
         </label>
         <div className="lk-rb__field">
           {box.writing ? (
@@ -288,7 +333,7 @@ function ReplyBox({
             type="button"
             className="lk-rb__dm"
             disabled={empty || tooLongForDm}
-            title={tooLongForDm ? `DMs can be up to ${DM_MAX.toLocaleString("en-US")} characters` : `Send to ${c.person}'s Instagram messages`}
+            title={tooLongForDm ? `DMs can be up to ${DM_MAX.toLocaleString("en-US")} characters` : `Send to ${to}'s Instagram messages`}
             onClick={() => on.onSubmit(id, "dm")}
           >
             {box.sending && box.via === "dm" ? (
@@ -301,7 +346,7 @@ function ReplyBox({
             )}
           </button>
         ) : null}
-        <button type="submit" className="lk-rb__post" disabled={empty} aria-keyshortcuts="Meta+Enter Control+Enter" title="Post under the comment (⌘↵)">
+        <button type="submit" className="lk-rb__post" disabled={empty} aria-keyshortcuts="Meta+Enter Control+Enter" title="Post in the thread (⌘↵)">
           {box.sending && box.via === "public" ? spin("Posting…") : "Post"}
         </button>
       </div>

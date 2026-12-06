@@ -1,6 +1,6 @@
 "use client";
 
-import { Gear, LayoutCellsLarge, ListCheck, Persons } from "@gravity-ui/icons";
+import { Gear, LayoutCellsLarge, ListCheck, Persons, Sparkles } from "@gravity-ui/icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -8,6 +8,7 @@ const NAV = [
   { href: "/admin", label: "Overview", Icon: LayoutCellsLarge },
   { href: "/admin/users", label: "Users", Icon: Persons },
   { href: "/admin/jobs", label: "Jobs", Icon: ListCheck },
+  { href: "/admin/prompts", label: "Prompts", Icon: Sparkles },
   { href: "/admin/settings", label: "Settings", Icon: Gear },
 ] as const;
 

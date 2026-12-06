@@ -91,6 +91,8 @@ model BioPage {
   theme         Json
   /// [{ platform, url }] validated by lib/bio.ts `socialLinksSchema`
   socialLinks   Json      @default("[]")
+  /// Up to 3 creator-typed highlights [{ value, label }] validated by lib/bio.ts `highlightsSchema`
+  highlights    Json      @default("[]")
   /// "Public page" switch in Settings › Account
   isPublic      Boolean   @default(true) @map("published")
   /// Unpublished My Page edits (PageContent); null when nothing is unpublished.
@@ -103,6 +105,7 @@ model BioPage {
   user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   avatar MediaAsset?   @relation("BioAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
   links  BioLink[]
+  offers BioOffer[]
   stats  PageDayStat[]
 }
 
@@ -146,6 +149,49 @@ model LinkDayStat {
   link BioLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
 
   @@id([linkId, day])
+}
+
+/// An offer on the page (Links | Offers switch). Live rows keep stable ids for click counting;
+/// unpublished edits live in BioPage.draft like links.
+model BioOffer {
+  id           String    @id @default(cuid())
+  pageId       String
+  title        String
+  description  String    @default("")
+  /// Discount code visitors copy; "" = none
+  code         String    @default("")
+  /// Where "Get offer" goes; "" = no button
+  url          String    @default("")
+  /// `/media/<key>` (an upload) or an https URL; null = no image
+  imageUrl     String?
+  /// The upload behind `imageUrl` (kept so media cleanup never deletes it).
+  imageMediaId String?
+  /// Last day the offer shows (UTC); null = no end
+  expiresAt    DateTime? @db.Date
+  position     Int
+  /// "Show on page"
+  isActive     Boolean   @default(true)
+  /// All-time clicks on "Get offer"
+  clicks       Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  page  BioPage        @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  image MediaAsset?    @relation("BioOfferImage", fields: [imageMediaId], references: [id], onDelete: SetNull)
+  stats OfferDayStat[]
+
+  @@index([pageId, position])
+  @@index([imageMediaId])
+}
+
+model OfferDayStat {
+  offerId String
+  day     DateTime @db.Date
+  clicks  Int      @default(0)
+
+  offer BioOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+
+  @@id([offerId, day])
 }
 
 // ───────────────────────────── Social accounts ─────────────────────────────
@@ -194,7 +240,7 @@ model SocialAccount {
   @@index([userId])
 }
 
-// ───────────────────────────── Comments (one conversation per person per post) ─────────────────────────────
+// ───────────────────────────── Comments (one conversation per comment thread) ─────────────────────────────
 
 enum ConvoCategory {
   INTERESTED
@@ -210,15 +256,17 @@ enum ConvoStatus {
   SKIPPED
 }
 
-/// One person on one post: their comments (InstagramComment), DMs (DirectMessage) and your
-/// replies (CommentReply), shown nested in Comments.
+/// One comment thread on a post, as Instagram shows it: the top-level comment, the replies under it
+/// (InstagramComment rows from other people, your CommentReply rows) and DMs (DirectMessage) with
+/// the person who started it.
 model Conversation {
   id                String        @id @default(cuid())
   userId            String
   socialAccountId   String
   postId            String
-  /// Commenter's Instagram id when known, else their username: one conversation per person.
-  personKey         String
+  /// Instagram id of the thread's top-level comment (a reply's parent): one conversation per thread.
+  threadKey         String
+  /// Who started the thread (top-level comment author; a replier until that comment is known).
   personUsername    String
   /// Instagram-scoped id for DMs (returned by the first private reply / incoming DM).
   dmRecipientId     String?
@@ -242,7 +290,7 @@ model Conversation {
   comments       InstagramComment[]
   directMessages DirectMessage[]
 
-  @@unique([postId, personKey])
+  @@unique([postId, threadKey])
   @@index([userId, status, lastActivityAt])
   @@index([socialAccountId, dmRecipientId])
 }
@@ -369,6 +417,28 @@ model AiSettings {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
+enum PromptKind {
+  /// Public reply under a comment (AI drafts and Auto-reply)
+  PUBLIC_REPLY
+  /// DM to a commenter
+  DM
+  /// Comment category (Interested / Questions / Feedback / Other)
+  CLASSIFY
+}
+
+/// Admin › Prompts: the editable instructions for one kind of AI call on one provider. Missing row =
+/// the built-in default. Tone, language, the creator's Reply style, the thread and the output
+/// format are always added by the app around these instructions.
+model AiPrompt {
+  provider     SocialProvider
+  kind         PromptKind
+  instructions String
+  updatedAt    DateTime       @updatedAt
+  updatedById  String?
+
+  @@id([provider, kind])
+}
+
 enum AiPurpose {
   SUGGESTION
   AUTO_REPLY
@@ -453,6 +523,7 @@ model MediaAsset {
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   postMedia  PostMedia[]
   bioAvatars BioPage[]   @relation("BioAvatar")
+  bioOffers  BioOffer[]  @relation("BioOfferImage")
 
   @@index([userId, createdAt])
 }

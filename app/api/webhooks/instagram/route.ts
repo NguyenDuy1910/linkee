@@ -17,8 +17,10 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * Comment and message notifications. Signature-checked, idempotent (Meta retries for up to 36h), and
- * fast: only database writes happen here; Instagram/AI calls run later in the job worker.
+ * Comment and message notifications. Signature-checked, idempotent (stored ids are skipped) and
+ * fast: only database writes happen here; Instagram/AI calls run later in the job worker. If any
+ * write fails the response is 500, so Meta delivers the batch again (it retries for up to 36h) and
+ * nothing is lost; what was already stored is skipped on the retry.
  */
 export async function POST(request: NextRequest) {
   const raw = await request.text();
@@ -33,12 +35,14 @@ export async function POST(request: NextRequest) {
     return new Response("Invalid JSON", { status: 400 });
   }
 
+  let failed = 0;
   for (const ev of parseInstagramWebhook(json)) {
     // Live comments belong to a broadcast, not a post in Comments.
     if (ev.field !== "comments") continue;
     try {
       await ingestInstagramComment(ev);
     } catch (err) {
+      failed += 1;
       console.error(`[webhook] failed to store comment ${ev.commentId}: ${err instanceof Error ? err.message : err}`);
     }
   }
@@ -46,8 +50,9 @@ export async function POST(request: NextRequest) {
     try {
       await ingestInstagramMessage(ev);
     } catch (err) {
+      failed += 1;
       console.error(`[webhook] failed to store message ${ev.messageId}: ${err instanceof Error ? err.message : err}`);
     }
   }
-  return new Response("OK", { status: 200 });
+  return failed ? new Response("Retry later", { status: 500 }) : new Response("OK", { status: 200 });
 }

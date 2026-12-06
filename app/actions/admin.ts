@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import * as admin from "@/lib/data/admin";
 import { fail, ok } from "@/lib/data/access";
 import { requireAdmin } from "@/lib/data/session";
+import type { PromptKind, PromptProvider } from "@/lib/ai/prompt-defaults";
+import { savePrompt } from "@/lib/data/prompts";
 import { saveAppSettings, type AppSettingsValues, type SettingsInput } from "@/lib/data/settings";
 import type { Plan, Result } from "@/lib/data/types";
 
@@ -55,4 +57,13 @@ export async function saveSettingsAction(input: SettingsInput): Promise<Result<A
   if (!res.ok) return fail("Check the highlighted fields.", res.errors as Record<string, string>);
   refresh();
   return ok(res.settings);
+}
+
+/** Saves one AI prompt; the default text (or "") resets it to the default. */
+export async function savePromptAction(provider: PromptProvider, kind: PromptKind, instructions: string): Promise<Result> {
+  const me = await requireAdmin();
+  const res = await savePrompt(provider, kind, instructions, me.id);
+  if (!res.ok) return fail(res.error);
+  refresh();
+  return ok(null);
 }

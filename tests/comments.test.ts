@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, dmRoute } from "@/lib/data/comment-rules";
+import { classify, dmRoute, threadAnswer, withMention } from "@/lib/data/comment-rules";
 
 describe("classify", () => {
   it("puts buying intent first, even when phrased as a question", () => {
@@ -65,5 +65,49 @@ describe("dmRoute", () => {
       messages: [{ direction: "IN" as const, at: ago(5), replyToCommentId: null }],
     };
     expect(dmRoute(facts, now)).toEqual({ kind: "private", commentId: "c1" });
+  });
+});
+
+describe("comment threads", () => {
+  const now = new Date("2026-12-05T12:00:00Z");
+  const ago = (hours: number) => new Date(now.getTime() - hours * 3_600_000);
+  const thread = (comments: { id: string; author: string; text: string; h: number }[]) => ({
+    starter: comments[0].author,
+    comments: comments.map((c) => ({ id: c.id, author: c.author, text: c.text, at: ago(c.h) })),
+    messages: [],
+  });
+
+  it("ignores replies between other people and keeps answering the starter", () => {
+    const t = thread([
+      { id: "root", author: "brittnnee", text: "We drive from Cypress for this!", h: 5 },
+      { id: "r1", author: "espinosa", text: "@brittnnee Appreciate you guys!", h: 2 },
+    ]);
+    expect(threadAnswer(t, "ocfounders", now)).toMatchObject({ answerTo: "brittnnee", commentId: "root" });
+  });
+
+  it("answers the newest comment when the starter writes again in the thread", () => {
+    const t = thread([
+      { id: "root", author: "maya", text: "Love it", h: 5 },
+      { id: "r1", author: "maya", text: "@friend look at this", h: 1 },
+    ]);
+    expect(threadAnswer(t, "studio", now)).toMatchObject({ answerTo: "maya", commentId: "r1" });
+  });
+
+  it("answers someone else in the thread who talks to you, and DMs them only by Private Reply", () => {
+    const t = {
+      ...thread([
+        { id: "root", author: "maya", text: "Love it", h: 30 },
+        { id: "r1", author: "leo", text: "@Studio how much is it?", h: 1 },
+      ]),
+      messages: [{ direction: "IN" as const, at: ago(2), replyToCommentId: null }],
+    };
+    expect(threadAnswer(t, "studio", now)).toEqual({ answerTo: "leo", commentId: "r1", dm: { kind: "private", commentId: "r1" } });
+  });
+
+  it("starts a reply to a replier with their @mention, once", () => {
+    expect(withMention("Thanks!", "leo", "maya")).toBe("@leo Thanks!");
+    expect(withMention("@Leo thanks!", "leo", "maya")).toBe("@Leo thanks!");
+    expect(withMention("Thanks!", "maya", "maya")).toBe("Thanks!");
+    expect(withMention("Thanks!", null, "maya")).toBe("Thanks!");
   });
 });

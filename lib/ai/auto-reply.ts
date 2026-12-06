@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { AiError } from "@/lib/ai/openai";
 import { aiUser, generateReply, getAiSettings, QuotaError, type GeneratedReply } from "@/lib/ai/replies";
+import { loadReplyContext } from "@/lib/ai/thread-context";
 import { db } from "@/lib/db";
 import { isAiAvailable } from "@/lib/data/settings";
 import { isOwnComment, sendReply } from "@/lib/instagram-comments";
@@ -79,7 +80,7 @@ export const handleAutoReply: JobHandler = async (payload) => {
     include: {
       socialAccount: true,
       conversation: {
-        select: { status: true, category: true, post: { select: { caption: true } }, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
+        select: { id: true, status: true, category: true, comments: { select: { id: true }, orderBy: { commentedAt: "desc" }, take: 1 } },
       },
     },
   });
@@ -103,13 +104,11 @@ export const handleAutoReply: JobHandler = async (payload) => {
   const settings = await getAiSettings(user.id);
   if (matchedSkipKeyword(comment.text, settings.skipKeywords)) return skip(commentId, "skip keyword");
 
+  const context = await loadReplyContext(convo.id, { commentId });
+  if (!context) return skip(commentId, "comment not found");
   let generated: GeneratedReply;
   try {
-    generated = await generateReply({
-      user,
-      comment: { ...comment, mediaCaption: convo.post.caption || comment.mediaCaption },
-      purpose: "AUTO_REPLY",
-    });
+    generated = await generateReply({ user, context, purpose: "AUTO_REPLY" });
   } catch (err) {
     if (err instanceof QuotaError) {
       if (err.kind === "rate_limit") return { rescheduleInMs: 60_000 };
