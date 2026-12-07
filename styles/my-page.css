@@ -66,25 +66,6 @@
   .lk-publish[data-dirty] { bottom: calc(76px + env(safe-area-inset-bottom)); }
 }
 
-/* Preview: the draft through the public page's renderer. Desktop: the 375×812 card (scale set by
-   page-preview.tsx) on a dimmed backdrop, the publish state and × above it. Phones: full screen. */
-.lk-preview-backdrop { background: rgba(15, 15, 20, 0.55) !important; }
-.lk-preview-backdrop .modal__container { width: auto; padding: 24px; }
-.modal__dialog.lk-preview { width: auto; max-width: none; padding: 0; gap: 10px; background: none; box-shadow: none; border-radius: 0; }
-.lk-preview__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; }
-.lk-preview__head .lk-publish__state { margin: 0; padding: 6px 12px; border-radius: 999px; background: var(--surface); }
-.modal__close-trigger.lk-preview__close { position: static; flex: none; border-radius: 999px; background: var(--surface); }
-@media (max-width: 767px) {
-  .lk-preview-backdrop .modal__container { width: 100%; padding: 0; }
-  .modal__dialog.lk-preview { width: 100%; height: 100%; gap: 0; background: var(--background); }
-  .lk-preview__head { flex: none; height: auto; padding: calc(8px + env(safe-area-inset-top)) 10px 8px 16px; border-bottom: 1px solid var(--separator); }
-  .lk-preview__head .lk-publish__state { padding: 0; background: none; }
-  .modal__close-trigger.lk-preview__close { background: none; }
-  .lk-preview .lk-phone { --phone-scale: 1 !important; flex: 1; min-height: 0; width: 100%; height: auto; border-radius: 0; box-shadow: none; }
-  .lk-preview .lk-phone__screen { border-radius: 0; }
-  .lk-preview .lk-phone__screen > .lk-bio { width: 100%; min-height: 100%; }
-}
-
 /* Design: a panel beside the page (≥1024px: a column on the right, the page stays in view on the
    left), under it on smaller screens (fixed to the bottom, the page scrolls above it). Two steps:
    Template, then that template's Font · Corners · Button style · Background. */

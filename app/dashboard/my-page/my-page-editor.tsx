@@ -8,7 +8,6 @@ import { Button, Chip, Description, Dropdown, Label } from "@heroui/react";
 import { BioBadge, BioFace, BioShell, HiddenMark, OfferCard } from "@/components/bio/bio-page";
 import { BioSwitch, type BioTab } from "@/components/bio/bio-tabs";
 import { PageCard } from "@/components/bio/page-card";
-import { PagePreview } from "@/components/bio/page-preview";
 import { SocialIcon } from "@/components/bio/social-icon";
 import { resizeImage } from "@/components/bio/resize-image";
 import { uploadMedia } from "@/components/publishing/upload";
@@ -49,8 +48,8 @@ import type { PageContent, PageHighlight, PageLink, PageOffer } from "@/lib/data
  * “+ Add” turns into “Paste a link” (before the first offer it asks: Link or Offer), the Links | Offers
  * switch (there once the page has an offer) flips the list, an offer opens its own inline editor card,
  * the social icons open an inline list. Every edit lands in the draft (saved, debounced); Publish puts it
- * live, Discard (with Undo) drops it. Preview shows the draft as visitors will see it; the address opens
- * the live page. Design is the one sheet. Drag links and offers (or Alt+↑/↓) to reorder.
+ * live, Discard (with Undo) drops it; the address opens the live page. Design is a panel beside the page.
+ * Drag links and offers (or Alt+↑/↓) to reorder.
  */
 
 type OpenEditor =
@@ -135,7 +134,6 @@ export function MyPageEditor({
     setDesignOpen(false);
     requestAnimationFrame(() => designBtnRef.current?.focus());
   }, []);
-  const [previewOpen, setPreviewOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [typing, setTyping] = useState(false);
   const [scale, setScale] = useState(0.8);
@@ -682,10 +680,6 @@ export function MyPageEditor({
     setWelcome(false);
     void dismissWelcomeAction();
   }
-  function openPreview() {
-    if (!closeEditor()) return errorField()?.focus();
-    setPreviewOpen(true);
-  }
   async function publish() {
     if (!closeEditor()) return errorField()?.focus();
     setPublishing(true);
@@ -1213,10 +1207,6 @@ export function MyPageEditor({
             )}
           </div>
           <div className="lk-editor__actions">
-            <Button variant="tertiary" size="sm" onPress={openPreview}>
-              <Eye />
-              Preview
-            </Button>
             <Button variant={designOpen ? "secondary" : "tertiary"} size="sm" data-action="design" aria-expanded={designOpen} ref={designBtnRef} onPress={() => setDesignOpen((o) => !o)}>
               <Palette />
               Design
@@ -1388,7 +1378,6 @@ export function MyPageEditor({
       <span className="sr-only" aria-live="polite">
         {reorderStatus}
       </span>
-      <PagePreview isOpen={previewOpen} onOpenChange={setPreviewOpen} page={draftPayload} status={publishState} shareUrl={pageUrl} badgeHref={`/signup?ref=${encodeURIComponent(username)}`} />
     </div>
   );
 }
