@@ -93,12 +93,12 @@ button.lk-bio__code:hover { background: color-mix(in srgb, var(--bio-text) 6%, t
 .lk-bio__offer-cta { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; box-sizing: border-box; border: 1.5px solid var(--bio-btn-border); border-radius: min(var(--bio-radius), 17px); background: var(--bio-btn-bg); color: var(--bio-btn-text); font-size: 13px; font-weight: 600; text-decoration: none; transition: filter 150ms, transform 150ms; }
 a.lk-bio__offer-cta:hover { filter: brightness(1.05); transform: translateY(-1px); }
 .lk-bio__offer-cta:focus-visible { outline: 2px solid var(--bio-text); outline-offset: 2px; }
-/* Social icons: filled circles, theme text colour with the base colour glyph. */
-.lk-bio__socials { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 24px; }
-.lk-bio__social { width: 40px; height: 40px; border-radius: 99px; display: grid; place-items: center; color: var(--bio-base); background: var(--bio-text); transition: transform 150ms, opacity 150ms; }
-a.lk-bio__social:hover { transform: translateY(-1px); opacity: 0.88; }
+/* Social icons: the bare glyphs in the page's text colour, no circle behind them. */
+.lk-bio__socials { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 24px; }
+.lk-bio__social { width: 40px; height: 40px; border-radius: 99px; display: grid; place-items: center; color: var(--bio-text); transition: transform 150ms, opacity 150ms; }
+a.lk-bio__social:hover { transform: translateY(-1px); opacity: 0.75; }
 a.lk-bio__social:focus-visible { outline: 2px solid var(--bio-text); outline-offset: 2px; }
-.lk-bio__social .lk-icon { width: 19px; height: 19px; }
+.lk-bio__social .lk-icon { width: 24px; height: 24px; }
 .lk-bio__links { width: 100%; margin-top: 28px; display: flex; flex-direction: column; gap: 12px; }
 /* Link buttons: 56px, 500 weight, balanced wrapping, symmetric 44px side room (the edit pencil and the
    hidden marker sit there, so the page wraps the same in every mode). Pill radius is capped at 28px so a
@@ -258,11 +258,14 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-look__opt--template:hover .lk-look__thumb { transform: translateY(-2px); }
 .lk-look__opt--template[aria-checked="true"] .lk-look__thumb { box-shadow: 0 0 0 2px var(--accent); }
 .lk-look__opt--template:focus-visible .lk-look__thumb { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus, var(--accent)); }
-/* Font, Corners, Button style: bordered cards. Fonts: 4 across (2 on phones), "More fonts" under them. */
-.lk-fonts { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.lk-fonts > .lk-look { align-self: stretch; }
+/* Font, Corners, Button style: bordered cards. Fonts: 4 across (2 on phones). Long lists (Template,
+   Font) put "More …" under the first options. */
+.lk-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.lk-pick > .lk-look { align-self: stretch; }
 .lk-look--fonts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .lk-look--chips { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lk-look--corners { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.lk-look--corners .lk-look__opt--chip { padding-inline: 4px; }
 .lk-look__opt--font, .lk-look__opt--chip { justify-content: center; padding: 10px 8px 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 150ms, box-shadow 150ms; }
 .lk-look__opt--font { min-height: 76px; }
 .lk-look__opt--font:hover, .lk-look__opt--chip:hover { background: var(--default); }

@@ -8,14 +8,13 @@ import { Button, Chip, Description, Dropdown, Label } from "@heroui/react";
 import { BioBadge, BioFace, BioShell, HiddenMark, OfferCard } from "@/components/bio/bio-page";
 import { BioSwitch, type BioTab } from "@/components/bio/bio-tabs";
 import { PageCard } from "@/components/bio/page-card";
-import { PagePreview } from "@/components/bio/page-preview";
 import { SocialIcon } from "@/components/bio/social-icon";
 import { resizeImage } from "@/components/bio/resize-image";
 import { uploadMedia } from "@/components/publishing/upload";
 import { copyText, notify } from "@/components/ui";
 import { discardAction, publishAction, saveDraftAction } from "@/app/actions/my-page";
 import { dismissWelcomeAction } from "@/app/actions/onboarding";
-import { DesignSheet } from "@/app/dashboard/my-page/design-sheet";
+import { DesignPanel } from "@/app/dashboard/my-page/design-panel";
 import {
   BIO_MAX,
   DISPLAY_NAME_MAX,
@@ -49,8 +48,8 @@ import type { PageContent, PageHighlight, PageLink, PageOffer } from "@/lib/data
  * “+ Add” turns into “Paste a link” (before the first offer it asks: Link or Offer), the Links | Offers
  * switch (there once the page has an offer) flips the list, an offer opens its own inline editor card,
  * the social icons open an inline list. Every edit lands in the draft (saved, debounced); Publish puts it
- * live, Discard (with Undo) drops it. Preview shows the draft as visitors will see it; the address opens
- * the live page. Design is the one sheet. Drag links and offers (or Alt+↑/↓) to reorder.
+ * live, Discard (with Undo) drops it; the address opens the live page. Design is a panel beside the page.
+ * Drag links and offers (or Alt+↑/↓) to reorder.
  */
 
 type OpenEditor =
@@ -129,7 +128,12 @@ export function MyPageEditor({
   const [flash, setFlash] = useState<string | null>(null);
   const [welcome, setWelcome] = useState(showWelcome);
   const [designOpen, setDesignOpen] = useState(false);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const designBtnRef = useRef<HTMLButtonElement>(null);
+  // Closing the panel puts focus back on the Design button.
+  const closeDesign = useCallback(() => {
+    setDesignOpen(false);
+    requestAnimationFrame(() => designBtnRef.current?.focus());
+  }, []);
   const [publishing, setPublishing] = useState(false);
   const [typing, setTyping] = useState(false);
   const [scale, setScale] = useState(0.8);
@@ -180,21 +184,29 @@ export function MyPageEditor({
   // ── Card: real ratio, scaled to the room available ─────────────────────
   // Wide screens (.lk-fit, ≥1024px): the window doesn't scroll, so the card takes the canvas' width
   // AND height and the page scrolls inside it. Narrower: the window scrolls and the card grows with the
-  // page (styles/my-page.css), so only the width sets the scale.
+  // page (styles/my-page.css), so only the width sets the scale — except while Design is open there:
+  // the whole card shrinks into the room above the panel, so every pick shows on the full page.
   const fit = useCallback(() => {
     const box = canvasRef.current;
     if (!box) return;
     let k = box.clientWidth / 375;
     if (matchMedia("(min-width: 1024px)").matches) k = Math.min(k, box.clientHeight / 812);
+    else if (designOpen) {
+      const panel = rootRef.current?.querySelector<HTMLElement>(".lk-design")?.offsetHeight ?? 0;
+      const room = window.innerHeight - panel - box.getBoundingClientRect().top - 12;
+      return setScale(Math.max(0.2, Math.min(1, k, room / 812)));
+    }
     setScale(Math.max(0.5, Math.min(1, k)));
-  }, []);
+  }, [designOpen]);
   useLayoutEffect(() => {
+    // Opening Design on a narrow screen starts from the top of the page, right above the panel.
+    if (designOpen && !matchMedia("(min-width: 1024px)").matches) window.scrollTo({ top: 0 });
     fit();
     const box = canvasRef.current;
     const observer = new ResizeObserver(fit);
     if (box) observer.observe(box);
     return () => observer.disconnect();
-  }, [fit, welcome]);
+  }, [fit, welcome, designOpen]);
 
   // ── Inline editors: one open at a time ────────────────────────────────
   const updateLink = (id: string, patch: Partial<PageLink>) => setPage({ ...pageRef.current, links: pageRef.current.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
@@ -667,10 +679,6 @@ export function MyPageEditor({
   function dismissWelcome() {
     setWelcome(false);
     void dismissWelcomeAction();
-  }
-  function openPreview() {
-    if (!closeEditor()) return errorField()?.focus();
-    setPreviewOpen(true);
   }
   async function publish() {
     if (!closeEditor()) return errorField()?.focus();
@@ -1161,7 +1169,7 @@ export function MyPageEditor({
   );
 
   return (
-    <div ref={rootRef} className="lk-fit lk-mypage">
+    <div ref={rootRef} className="lk-fit lk-mypage" data-design={designOpen ? "" : undefined}>
       <h1 className="lk-vh">My Page</h1>
       {welcome ? (
         <div className="lk-welcome" role="status">
@@ -1199,11 +1207,7 @@ export function MyPageEditor({
             )}
           </div>
           <div className="lk-editor__actions">
-            <Button variant="tertiary" size="sm" onPress={openPreview}>
-              <Eye />
-              Preview
-            </Button>
-            <Button variant="tertiary" size="sm" data-action="design" onPress={() => setDesignOpen(true)}>
+            <Button variant={designOpen ? "secondary" : "tertiary"} size="sm" data-action="design" aria-expanded={designOpen} ref={designBtnRef} onPress={() => setDesignOpen((o) => !o)}>
               <Palette />
               Design
             </Button>
@@ -1363,6 +1367,7 @@ export function MyPageEditor({
         </div>
         {note ? <p className="lk-editor__note">{note}</p> : null}
       </div>
+      {designOpen ? <DesignPanel content={page} ownerId={ownerId} onClose={closeDesign} onTheme={(theme: Theme) => setPage({ ...pageRef.current, theme })} /> : null}
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onPhotoPicked(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
       <span id="reorder-hint" className="sr-only">
         Opens the link editor. To reorder, drag it, or press Alt with the up or down arrow.
@@ -1373,8 +1378,6 @@ export function MyPageEditor({
       <span className="sr-only" aria-live="polite">
         {reorderStatus}
       </span>
-      <DesignSheet isOpen={designOpen} onOpenChange={setDesignOpen} content={page} ownerId={ownerId} onTheme={(theme: Theme) => setPage({ ...pageRef.current, theme })} />
-      <PagePreview isOpen={previewOpen} onOpenChange={setPreviewOpen} page={draftPayload} status={publishState} shareUrl={pageUrl} badgeHref={`/signup?ref=${encodeURIComponent(username)}`} />
     </div>
   );
 }
