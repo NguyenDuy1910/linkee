@@ -61,7 +61,6 @@ type OpenEditor =
   | { kind: "socials" };
 type List = "links" | "offers";
 
-const BEZEL = 8; // .lk-phone--canvas padding
 const SOCIAL_PLACEHOLDER: Record<SocialPlatform, string> = {
   instagram: "instagram.com/yourname",
   tiktok: "tiktok.com/@yourname",
@@ -185,8 +184,8 @@ export function MyPageEditor({
   const fit = useCallback(() => {
     const box = canvasRef.current;
     if (!box) return;
-    let k = (box.clientWidth - 2 * BEZEL) / 375;
-    if (matchMedia("(min-width: 1024px)").matches) k = Math.min(k, (box.clientHeight - 2 * BEZEL) / 812);
+    let k = box.clientWidth / 375;
+    if (matchMedia("(min-width: 1024px)").matches) k = Math.min(k, box.clientHeight / 812);
     setScale(Math.max(0.5, Math.min(1, k)));
   }, []);
   useLayoutEffect(() => {

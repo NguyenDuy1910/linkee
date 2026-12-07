@@ -5,17 +5,16 @@
 /* Real phone ratio: the page is laid out at a logical 375×812 and zoomed by --phone-scale into the
    frame, so every preview is an exact miniature of a 375px phone (same line breaks as the public page);
    content scrolls inside the screen. Sizes: default .752 (300px wide), --sm .645, --thumb .3, --canvas
-   set by My Page to fit. Look: a light frosted page card (no bezel, notch, status bar or home bar), so
-   the creator's page is the hero, like a real link-in-bio showcase. */
-.lk-phone { --phone-scale: 0.752; --phone-bezel: 6px; position: relative; flex-shrink: 0; box-sizing: border-box; width: calc(375px * var(--phone-scale) + 2 * var(--phone-bezel)); height: calc(812px * var(--phone-scale) + 2 * var(--phone-bezel)); padding: var(--phone-bezel); border-radius: calc(44px * var(--phone-scale) + var(--phone-bezel)); background: rgba(255, 255, 255, 0.55); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(20, 20, 40, 0.06), 0 32px 64px -32px rgba(20, 20, 40, 0.34), 0 12px 24px -16px rgba(20, 20, 40, 0.16); }
+   set by My Page to fit. Look: just the page with rounded corners and a soft shadow (no rim, bezel,
+   notch, status bar or home bar), so the creator's page is the hero, like a real link-in-bio showcase. */
+.lk-phone { --phone-scale: 0.752; position: relative; flex-shrink: 0; box-sizing: border-box; width: calc(375px * var(--phone-scale)); height: calc(812px * var(--phone-scale)); border-radius: calc(44px * var(--phone-scale)); box-shadow: 0 0 0 1px rgba(20, 20, 40, 0.06), 0 32px 64px -32px rgba(20, 20, 40, 0.34), 0 12px 24px -16px rgba(20, 20, 40, 0.16); }
 .lk-phone__screen { width: 100%; height: 100%; border-radius: calc(44px * var(--phone-scale)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; position: relative; background: #fff; isolation: isolate; }
 .lk-phone__screen::-webkit-scrollbar { display: none; }
 .lk-phone__screen > .lk-bio { zoom: var(--phone-scale); width: 375px; min-height: 812px; }
 .lk-phone--sm { --phone-scale: 0.645; }
-/* My Page canvas: the same card, a touch wider rim (views-page.js BEZEL). */
-.lk-phone--canvas { --phone-scale: 0.8; --phone-bezel: 8px; }
+.lk-phone--canvas { --phone-scale: 0.8; }
 /* Template thumbnail: the page alone, no rim, not interactive. */
-.lk-phone--thumb { --phone-scale: 0.3; --phone-bezel: 0px; border-radius: 16px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px rgba(0,0,0,0.08), 0 8px 18px -12px rgba(20, 20, 40, 0.45); pointer-events: none; }
+.lk-phone--thumb { --phone-scale: 0.3; border-radius: 16px; box-shadow: 0 0 0 1px rgba(0,0,0,0.08), 0 8px 18px -12px rgba(20, 20, 40, 0.45); pointer-events: none; }
 .lk-phone--thumb .lk-phone__screen { border-radius: 16px; overflow: hidden; }
 
 /* Bio page — shared by the public page and every phone preview. One set of sizes (a 375px phone), so
