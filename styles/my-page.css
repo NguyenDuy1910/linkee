@@ -99,14 +99,15 @@
 .lk-swatch:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 3px; }
 .lk-swatch--default { background-size: cover !important; }
 .lk-swatch--default::after { content: ""; position: absolute; inset: 6px; border-radius: 99px; border: 1.5px dashed rgba(0,0,0,0.35); }
-.lk-bgimage { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.lk-bgimage__thumb { width: 48px; height: 64px; border-radius: 10px; object-fit: cover; outline: 1px solid rgba(0,0,0,0.1); outline-offset: -1px; transition: opacity 150ms; }
+/* Background › Image: one 34px row, like the swatches (thumb drawn as the selected swatch). */
+.lk-bgimage { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 34px; }
+.lk-bgimage__thumb { width: 34px; height: 34px; border-radius: 99px; object-fit: cover; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1), 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); transition: opacity 150ms; }
 .lk-bgimage__thumb[data-busy] { opacity: 0.6; }
-.lk-bgimage__add { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 64px; height: 64px; padding: 0; border: 1.5px dashed var(--border); border-radius: 12px; background: none; color: var(--muted); font: inherit; font-size: 12px; line-height: 16px; cursor: pointer; transition: background-color 150ms; }
+.lk-bgimage__add { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border: 1.5px dashed var(--border); border-radius: 99px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; line-height: 1; cursor: pointer; transition: background-color 150ms; }
 .lk-bgimage__add:hover { background: var(--default); }
 .lk-bgimage__add:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
 .lk-bgimage__add[aria-busy="true"] { cursor: progress; opacity: 0.7; }
-.lk-bgimage__add .lk-icon { width: 16px; height: 16px; }
+.lk-bgimage__add .lk-icon { width: 15px; height: 15px; }
 /* "Color" rows (Button style, Background › Solid): swatch opening the browser's color picker, then the hex. */
 .lk-colorrow__value { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .lk-colorrow__value .lk-rowinput-wrap { flex: 1; }
