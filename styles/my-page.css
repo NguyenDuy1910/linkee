@@ -39,6 +39,11 @@
 @media (max-width: 1023px) {
   .lk-phone--canvas { height: auto; }
   .lk-phone--canvas .lk-phone__screen { height: auto; overflow: clip; }
+  /* Design open: the whole page as a small real-ratio card above the panel (the page scrolls inside);
+     Publish waits until the panel closes. */
+  .lk-mypage[data-design] .lk-phone--canvas { height: calc(812px * var(--phone-scale)); }
+  .lk-mypage[data-design] .lk-phone--canvas .lk-phone__screen { height: 100%; overflow: hidden auto; }
+  .lk-mypage[data-design] .lk-publish, .lk-mypage[data-design] .lk-editor__note { display: none; }
 }
 /* Publish sits right under the page: the draft is everything above it. */
 .lk-publish { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; min-height: 40px; }
@@ -80,15 +85,35 @@
   .lk-preview .lk-phone__screen > .lk-bio { width: 100%; min-height: 100%; }
 }
 
-/* Sheets: a dialog on desktop, a bottom sheet with a grab handle on phones. */
-.modal__dialog.lk-sheet--design { width: min(680px, calc(100vw - 32px)); }
-/* Design: Template · Font · Corners · Button style · Background. */
+/* Design: a panel beside the page (≥1024px: a column on the right, the page stays in view on the
+   left), under it on smaller screens (fixed to the bottom, the page scrolls above it). Two steps:
+   Template, then that template's Font · Corners · Button style · Background. */
+.lk-design { display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--surface); }
+.lk-design__head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 8px 8px 8px 18px; border-bottom: 1px solid var(--separator); }
+.lk-design__head h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; }
+.lk-design__head:has(.lk-design__back) { padding-left: 6px; }
+.lk-design__back { flex: none; gap: 2px; padding-inline: 6px 10px; }
+.lk-design__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 16px; }
+.lk-design .lk-look--fonts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lk-design .lk-look--templates { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+@media (min-width: 1024px) {
+  .lk-mypage[data-design] { display: grid; grid-template-columns: minmax(0, 1fr) min(400px, 36vw); grid-template-rows: auto minmax(0, 1fr); column-gap: 24px; }
+  .lk-mypage[data-design] > .lk-welcome { grid-column: 1; grid-row: 1; }
+  .lk-mypage[data-design] > .lk-editor { grid-column: 1; grid-row: 2; }
+  .lk-design { grid-column: 2; grid-row: 1 / span 2; border-radius: 20px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--border) 70%, transparent), 0 18px 40px -24px rgba(0, 0, 0, 0.3); overflow: hidden; }
+}
+@media (max-width: 1023px) {
+  .lk-design { position: fixed; inset: auto 0 0 0; z-index: 45; height: min(52dvh, 520px); border-radius: 20px 20px 0 0; box-shadow: 0 -12px 32px -16px rgba(0, 0, 0, 0.35), 0 0 0 1px color-mix(in oklab, var(--border) 70%, transparent); padding-bottom: env(safe-area-inset-bottom); animation: lk-design-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  /* The whole page fits above the panel: the address bar steps aside (× closes Design). */
+  .lk-mypage[data-design] { padding-bottom: min(52dvh, 520px); }
+  .lk-mypage[data-design] .lk-editor__bar { display: none; }
+}
+@keyframes lk-design-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .lk-design { animation: none; } }
 .lk-dsec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-/* Dividers between sections; the two sections inside the pair (Corners · Button style) sit side by side without one. */
-.lk-dsec + .lk-dsec:not(.lk-dsec__pair > .lk-dsec), .lk-dsec__pair, .lk-dsec__pair + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
+.lk-dsec + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
 .lk-dsec h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .lk-dsec__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.lk-dsec__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 /* Background: "Template default" first, then the tab's swatches (rows of 8, then "More …") or the image. */
 .lk-bgpick { display: flex; align-items: flex-start; gap: 10px; }
 .lk-swatches-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
@@ -126,8 +151,6 @@
 .lk-colorrow__swatch:has(input:focus-visible) { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12), 0 0 0 2px var(--surface), 0 0 0 4px var(--focus, var(--accent)); }
 .lk-colorrow .lk-rowinput { text-transform: uppercase; font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
-  .lk-dsec__pair { grid-template-columns: 1fr; }
-  .lk-dsec__pair > .lk-dsec + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
   .lk-bgpick, .lk-swatches { gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .lk-swatch { transition: none; } .lk-swatch:hover { transform: none; } }

@@ -40,7 +40,8 @@ interface Option {
   inner: ReactNode;
 }
 
-function RadioGroup({ label, className, options, value, onPick, firstExtra }: { label: string; className: string; options: Option[]; value: string; onPick: (value: string) => void; firstExtra?: number }) {
+/** `onActivate` (optional): a click, Enter or Space on an option — not the arrow keys, which only move the pick. */
+function RadioGroup({ label, className, options, value, onPick, onActivate, firstExtra }: { label: string; className: string; options: Option[]; value: string; onPick: (value: string) => void; onActivate?: (value: string) => void; firstExtra?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const focusable = options.some((o) => o.value === value) ? value : options[0]?.value;
   const pick = (v: string, fromKey: boolean) => {
@@ -54,7 +55,8 @@ function RadioGroup({ label, className, options, value, onPick, firstExtra }: { 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>, i: number) => {
     if (e.key === " " || e.key === "Enter") {
       e.preventDefault();
-      return pick(options[i].value, true);
+      pick(options[i].value, true);
+      return onActivate?.(options[i].value);
     }
     const step = ({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 } as Record<string, number>)[e.key];
     const to = e.key === "Home" ? 0 : e.key === "End" ? options.length - 1 : step ? (i + step + options.length) % options.length : -1;
@@ -74,7 +76,10 @@ function RadioGroup({ label, className, options, value, onPick, firstExtra }: { 
           aria-label={o.label}
           data-value={o.value}
           data-more-first={i === firstExtra || undefined}
-          onClick={() => pick(o.value, false)}
+          onClick={() => {
+            pick(o.value, false);
+            onActivate?.(o.value);
+          }}
           onKeyDown={(e) => onKeyDown(e, i)}
         >
           {o.inner}
@@ -111,8 +116,12 @@ export function ShowMoreButton({ label, onPress }: { label: string; onPress: () 
   );
 }
 
-/** Template thumbnails: the creator's page (samples when it has none) in each template. Picking one also sets its font, corners and button style. */
-export function TemplatePicker({ theme, onChange, content, name }: PickerProps) {
+/**
+ * Template thumbnails: the creator's page (samples when it has none) in each template. Picking another
+ * one also sets its font, corners and button style; picking the current one keeps your changes to it.
+ * `onOpen`: a template was clicked (or Enter/Space), e.g. to go on and customize it.
+ */
+export function TemplatePicker({ theme, onChange, content, name, onOpen }: PickerProps & { onOpen?: (id: string) => void }) {
   const base = { ...withSamples(content), displayName: name ?? content.displayName };
   const { ref, all, visible, firstExtra, showMore } = useShowMore(THEMES, THEMES_SHOWN, THEMES.findIndex((t) => t.id === theme.preset));
   return (
@@ -121,7 +130,8 @@ export function TemplatePicker({ theme, onChange, content, name }: PickerProps) 
         label="Template"
         className="lk-look--templates"
         value={theme.preset}
-        onPick={(v) => onChange(lookTheme(v))}
+        onPick={(v) => v !== theme.preset && onChange(lookTheme(v))}
+        onActivate={onOpen}
         firstExtra={firstExtra}
         options={visible.map((t) => ({
           value: t.id,
