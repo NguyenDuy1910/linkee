@@ -8,7 +8,7 @@
   --radius: 0.625rem;
 
   /* One product font (Geologica, loaded by next/font in app/layout.tsx). Creator page fonts are the
-     --font-page-* variables set on <html>; only lib/bio.ts FONTS uses them. */
+     --font-page-<id> variables from lib/page-fonts.ts, set on the bio page root; lib/bio.ts FONTS uses them. */
   --font-sans: var(--font-geologica), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --default-font-family: var(--font-sans);

@@ -41,6 +41,18 @@ export async function endSessionsAction(userId: string): Promise<Result<{ ended:
   return refreshOn(await admin.endSessions(userId, me.id));
 }
 
+/** Admin › Users › New page. Returns the new account's id (the caller opens its editor). */
+export async function createPageAction(input: { name: string; username: string }): Promise<Result<{ id: string }>> {
+  await requireAdmin();
+  return refreshOn(await admin.createPage(input));
+}
+
+/** Admin › Users › Give access: an email (claimed with Google) or an @instagram handle. */
+export async function giveAccessAction(userId: string, value: string): Promise<Result<{ access: string }>> {
+  await requireAdmin();
+  return refreshOn(await admin.giveAccess(userId, value));
+}
+
 export async function retryJobAction(jobId: string): Promise<Result> {
   await requireAdmin();
   return refreshOn(await admin.retryJob(jobId));

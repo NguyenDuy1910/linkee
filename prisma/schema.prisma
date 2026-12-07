@@ -18,11 +18,14 @@ enum SignUpMethod {
   EMAIL
   GOOGLE
   INSTAGRAM
+  /// Created by an admin (Admin › Users › New page); becomes the method the client claims it with.
+  ADMIN
 }
 
 model User {
   id           String       @id @default(cuid())
-  /// Null for accounts created with Instagram (Instagram shares no email).
+  /// Null for accounts created with Instagram (Instagram shares no email). On an admin-made page
+  /// without a login yet: the Google email that can claim it (Give access).
   email        String?      @unique
   name         String?
   /// Null for Google / Instagram accounts without a password.
@@ -41,6 +44,9 @@ model User {
   isAdmin      Boolean      @default(false)
   /// Set when an admin locks the account: no sign-in, sessions ended, public page hidden, automations stop.
   lockedAt     DateTime?
+  /// Give access by Instagram: lowercase handle whose Instagram login claims this admin-made page.
+  /// Cleared once claimed.
+  accessInstagram String?   @unique
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 

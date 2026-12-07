@@ -13,7 +13,7 @@ import { requireAdmin } from "@/lib/data/session";
 
 export const metadata: Metadata = { title: "User" };
 
-const METHOD = { EMAIL: "Email", GOOGLE: "Google", INSTAGRAM: "Instagram" } as const;
+const METHOD = { EMAIL: "Email", GOOGLE: "Google", INSTAGRAM: "Instagram", ADMIN: "New page" } as const;
 
 export default async function AdminUserPage({ params }: PageProps<"/admin/users/[id]">) {
   const me = await requireAdmin();
@@ -82,7 +82,7 @@ export default async function AdminUserPage({ params }: PageProps<"/admin/users/
         </h2>
         <div className="card lk-card lk-card--flush">
           <RowList className="lk-admin-rows">
-            <Row label="Email">{u.email ?? <span className="lk-muted">None (signed up with Instagram)</span>}</Row>
+            <Row label="Email">{u.email ?? <span className="lk-muted">{u.signUpMethod === "INSTAGRAM" ? "None (signed up with Instagram)" : "None"}</span>}</Row>
             <Row label="Signed up with">{METHOD[u.signUpMethod]}</Row>
             <Row label="Joined">
               <Ago iso={u.createdAt} />

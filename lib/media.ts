@@ -183,8 +183,9 @@ export async function deleteMediaAsset(asset: Pick<MediaAsset, "id" | "storageKe
 /**
  * Job handler: removes uploads older than 24 hours that nothing references — not a post
  * (PostMedia), not a live bio avatar (BioPage.avatarMediaId), not a live offer image
- * (BioOffer.imageMediaId / imageUrl), and not the avatar or an offer image of an unpublished
- * My Page draft (BioPage.draft.avatarUrl / draft.offers[].imageUrl = "/media/<key>").
+ * (BioOffer.imageMediaId / imageUrl), not a background image of a live page or a draft
+ * (BioPage.theme.background.image / draft.theme.background.image), and not the avatar or an offer
+ * image of an unpublished My Page draft (BioPage.draft.avatarUrl / draft.offers[].imageUrl = "/media/<key>").
  */
 export async function handleMediaCleanup(): Promise<void> {
   const orphans = await db.mediaAsset.findMany({
@@ -203,18 +204,25 @@ export async function handleMediaCleanup(): Promise<void> {
   const keepUrl = (url: unknown) => {
     if (typeof url === "string" && url.startsWith("/media/")) keep.add(url.slice("/media/".length));
   };
-  const [drafts, liveOffers] = await Promise.all([
+  const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const keepBackground = (theme: unknown) => {
+    if (isObject(theme) && isObject(theme.background)) keepUrl(theme.background.image);
+  };
+  const [drafts, liveOffers, liveBackgrounds] = await Promise.all([
     db.bioPage.findMany({ where: { draft: { not: Prisma.DbNull } }, select: { draft: true } }),
     // Live offer images whose media id couldn't be linked still point at the upload by URL.
     db.bioOffer.findMany({ where: { imageUrl: { startsWith: "/media/" } }, select: { imageUrl: true } }),
+    db.bioPage.findMany({ where: { theme: { path: ["background", "image"], string_starts_with: "/media/" } }, select: { theme: true } }),
   ]);
   for (const { draft } of drafts) {
-    if (!draft || typeof draft !== "object" || Array.isArray(draft)) continue;
-    if ("avatarUrl" in draft) keepUrl(draft.avatarUrl);
-    const offers = "offers" in draft ? draft.offers : null;
-    if (Array.isArray(offers)) for (const o of offers) if (o && typeof o === "object" && !Array.isArray(o) && "imageUrl" in o) keepUrl(o.imageUrl);
+    if (!isObject(draft)) continue;
+    keepUrl(draft.avatarUrl);
+    keepBackground(draft.theme);
+    const offers = draft.offers;
+    if (Array.isArray(offers)) for (const o of offers) if (isObject(o)) keepUrl(o.imageUrl);
   }
   for (const o of liveOffers) keepUrl(o.imageUrl);
+  for (const { theme } of liveBackgrounds) keepBackground(theme);
 
   let removed = 0;
   for (const asset of orphans) {

@@ -105,10 +105,19 @@ a.card.lk-admin-stat:hover { border-color: var(--border); box-shadow: var(--surf
 .lk-admin-search .lk-box { min-height: 48px; padding-top: 20px; padding-bottom: 5px; }
 .lk-admin-search .lk-box:not(:focus-within):has(.lk-box__input:placeholder-shown) .lk-box__label { top: 13px; }
 .lk-admin-ulist { list-style: none; margin: 0; padding: 0; }
-.lk-admin-urow { display: grid; grid-template-columns: 36px minmax(0, 1.5fr) minmax(0, 1.3fr) 56px 140px 84px 92px; align-items: center; gap: 14px; padding: 10px 20px; border-top: 1px solid var(--separator); text-decoration: none; color: inherit; font-size: 14px; transition: background-color 120ms; }
+.lk-admin-urow { position: relative; display: grid; grid-template-columns: 36px minmax(0, 1.5fr) minmax(0, 1.3fr) 56px 140px 84px 92px 176px; align-items: center; gap: 14px; padding: 10px 20px; border-top: 1px solid var(--separator); color: inherit; font-size: 14px; transition: background-color 120ms; }
 .lk-admin-ulist li:first-child .lk-admin-urow { border-top: 0; }
-a.lk-admin-urow:hover { background: var(--default); }
-a.lk-admin-urow:focus-visible { border-radius: 0; }
+.lk-admin-ulist .lk-admin-urow:hover { background: var(--default); }
+/* The name links to the user; its hit area covers the whole row, under the row's own buttons. */
+.lk-admin-urow__link { color: inherit; text-decoration: none; }
+.lk-admin-urow__link::after { content: ""; position: absolute; inset: 0; }
+.lk-admin-urow__actions { position: relative; z-index: 1; display: flex; justify-content: flex-end; gap: 6px; }
+/* Give access, inline under the row (aligned with the name). */
+.lk-admin-access { padding: 0 20px 12px 70px; }
+.lk-admin-access__form { display: flex; align-items: center; gap: 8px; max-width: 460px; }
+.lk-admin-access__form > :first-child { flex: 1; min-width: 0; }
+.lk-admin-access__given { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; font-size: 13px; color: var(--muted); }
+.lk-admin-access__given .lk-icon { width: 14px; height: 14px; flex-shrink: 0; color: var(--success); }
 .lk-admin-urow--head { padding-top: 12px; padding-bottom: 8px; font-size: 12px; font-weight: 500; color: var(--muted); border-top: 0; border-bottom: 1px solid var(--separator); }
 .lk-admin-urow__name { min-width: 0; display: flex; flex-direction: column; }
 .lk-admin-urow__title { gap: 6px; font-weight: 500; min-width: 0; }
@@ -117,15 +126,17 @@ a.lk-admin-urow:focus-visible { border-radius: 0; }
 .lk-admin-urow__time, .lk-admin-urow__ig { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .lk-admin-urow__ig .lk-admin-status[data-tone="ok"] { color: var(--foreground); }
 .lk-admin-urow__meta { display: none; }
-@media (max-width: 1023px) {
-  .lk-admin-urow { grid-template-columns: 36px minmax(0, 1.5fr) minmax(0, 1.2fr) 56px 140px 92px; }
+@media (max-width: 1439px) {
+  .lk-admin-urow { grid-template-columns: 36px minmax(0, 1.5fr) minmax(0, 1.2fr) 56px 132px 92px 176px; }
   .lk-admin-urow > :nth-child(6):not(.lk-admin-urow__last) { display: none; }
 }
 @media (max-width: 767px) {
   .lk-admin-toolbar { flex-direction: column; align-items: stretch; }
   .lk-admin-search { max-width: none; flex: none; }
   .lk-admin-urow--head { display: none; }
-  .lk-admin-urow { grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: "av name plan" "av email email" "av meta meta"; gap: 2px 12px; padding: 12px 16px; align-items: start; }
+  .lk-admin-urow { grid-template-columns: 36px minmax(0, 1fr) auto; grid-template-areas: "av name plan" "av email email" "av meta meta" "av actions actions"; gap: 2px 12px; padding: 12px 16px; align-items: start; }
+  .lk-admin-urow__actions { grid-area: actions; justify-content: flex-start; margin-top: 8px; }
+  .lk-admin-access { padding: 0 16px 12px 64px; }
   .lk-admin-urow__av { grid-area: av; margin-top: 2px; }
   .lk-admin-urow__name { grid-area: name; }
   .lk-admin-urow__plan { grid-area: plan; }
@@ -133,6 +144,18 @@ a.lk-admin-urow:focus-visible { border-radius: 0; }
   .lk-admin-urow__ig, .lk-admin-urow__time { display: none; }
   .lk-admin-urow__meta { grid-area: meta; display: block; font-size: 12.5px; color: var(--muted); }
   .lk-admin-urow__meta .lk-admin-status { display: inline-flex; }
+}
+
+/* ── Edit page (Admin › Users › Edit page): the My Page editor for that account ── */
+.lk-admin-editpage { display: flex; flex-direction: column; gap: 16px; }
+.lk-admin-editpage__head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.lk-admin-editpage__head .lk-admin-backlink { margin-bottom: 0; }
+.lk-admin-editpage__who { margin: 0; font-size: 14px; color: var(--muted); }
+.lk-admin-editpage__who strong { color: var(--foreground); font-weight: 500; }
+/* Wide screens: like the app shell's .lk-fit tools, the window stays put and the page card scrolls. */
+@media (min-width: 1024px) {
+  .lk-admin__main:has(.lk-admin-editpage) { height: 100dvh; display: flex; flex-direction: column; padding-bottom: 24px; }
+  .lk-admin-editpage { flex: 1; min-height: 0; }
 }
 
 /* ── User detail ───────────────────────────────────────────────────────────── */

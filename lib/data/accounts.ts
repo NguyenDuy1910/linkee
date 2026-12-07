@@ -5,12 +5,13 @@ import {
   PASSWORD_MAX,
   PASSWORD_MIN,
   normalizeEmail,
+  normalizeHandle,
   normalizeUsername,
   usernameCandidates,
   usernameShapeError,
 } from "@/lib/data/account-rules";
 import { fail, ok } from "@/lib/data/access";
-import { instagramAccountFields, saveInstagramConnections } from "@/lib/data/connections";
+import { connectionLimit, connectionLimitMessage, instagramAccountFields, saveInstagramConnections } from "@/lib/data/connections";
 import { createPageForUser } from "@/lib/data/pages";
 import { getAppSettings } from "@/lib/data/settings";
 import type { Result, User } from "@/lib/data/types";
@@ -128,12 +129,12 @@ export async function checkUsername(
 }
 
 /** Error text for a username the user is about to keep, or null when it's theirs to take. */
-async function usernameError(raw: string, exceptUserId?: string): Promise<string | null> {
+export async function usernameError(raw: string, exceptUserId?: string): Promise<string | null> {
   const r = await checkUsername(raw, { exceptUserId });
   return r.available ? null : (r.message ?? "Choose a username");
 }
 
-function isUniqueViolation(err: unknown, field: string): boolean {
+export function isUniqueViolation(err: unknown, field: string): boolean {
   if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") return false;
   // `meta` differs between engines (`target`) and driver adapters (`driverAdapterError…fields`).
   const meta = JSON.stringify(err.meta ?? {});
@@ -324,10 +325,14 @@ async function signInWithGoogle(profile: GoogleProfile, ref: string | null | und
   if (bySub?.lockedAt) return fail(ACCOUNT_LOCKED);
   if (bySub) return ok({ user: await loadUser(bySub.id), isNew: false });
 
-  const byEmail = await db.user.findUnique({ where: { email }, select: { id: true, googleSub: true, lockedAt: true } });
+  // Also claims a page an admin made and gave access to with this email (Give access).
+  const byEmail = await db.user.findUnique({ where: { email }, select: { id: true, googleSub: true, lockedAt: true, signUpMethod: true } });
   if (byEmail?.lockedAt) return fail(ACCOUNT_LOCKED);
   if (byEmail) {
-    if (!byEmail.googleSub) await db.user.update({ where: { id: byEmail.id }, data: { googleSub: profile.sub } });
+    if (!byEmail.googleSub) {
+      const claim = byEmail.signUpMethod === "ADMIN" ? { signUpMethod: "GOOGLE" as const, accessInstagram: null } : {};
+      await db.user.update({ where: { id: byEmail.id }, data: { googleSub: profile.sub, ...claim } });
+    }
     return ok({ user: await loadUser(byEmail.id), isNew: false });
   }
 
@@ -351,9 +356,10 @@ async function signInWithGoogle(profile: GoogleProfile, ref: string | null | und
 }
 
 /**
- * The identity is the first shared account already connected to Linkee (its owner logs in), else the
- * first shared account (a new Linkee account with its username, name, bio and photo). The other shared
- * accounts are connected too while the plan allows.
+ * The identity is the first shared account already connected to Linkee (its owner logs in), else a
+ * page an admin gave to one of the shared accounts (Give access), else the first shared account (a new
+ * Linkee account with its username, name, bio and photo). The other shared accounts are connected too
+ * while the plan allows.
  */
 async function signInWithInstagram(accounts: InstagramLogin[], ref: string | null | undefined): Promise<SignInResult> {
   if (!accounts.length) return fail("Instagram didn't share an account.");
@@ -362,9 +368,8 @@ async function signInWithInstagram(accounts: InstagramLogin[], ref: string | nul
     select: { id: true, userId: true, providerAccountId: true, user: { select: { lockedAt: true } } },
   });
   const ig = accounts.find((a) => linked.some((l) => l.providerAccountId === a.igUserId)) ?? accounts[0];
-  const handle = ig.username.trim().replace(/^@/, "").toLowerCase();
+  const handle = normalizeHandle(ig.username);
   if (!ig.igUserId || !handle) return fail("Instagram didn't share an account.");
-  const key = { provider_providerAccountId: { provider: "INSTAGRAM" as const, providerAccountId: ig.igUserId } };
   const others = accounts.filter((a) => a.igUserId !== ig.igUserId);
 
   const match = linked.find((l) => l.providerAccountId === ig.igUserId);
@@ -374,6 +379,9 @@ async function signInWithInstagram(accounts: InstagramLogin[], ref: string | nul
     await db.socialAccount.update({ where: { id: match.id }, data: instagramAccountFields(ig) });
     return ok({ user: await loadUser(match.userId), isNew: false, socialAccountIds: [match.id, ...(await connectOthers(match.userId, others))] });
   }
+
+  const claimed = await claimWithInstagram(accounts);
+  if (claimed) return claimed;
 
   if (!(await signupsOpen())) return fail(SIGNUPS_CLOSED);
   const name = (ig.name ?? "").trim().slice(0, DISPLAY_NAME_MAX) || handle;
@@ -391,15 +399,66 @@ async function signInWithInstagram(accounts: InstagramLogin[], ref: string | nul
   } catch (err) {
     // The same Instagram account finished signing up in another tab a moment ago.
     if (isUniqueViolation(err, "providerAccountId")) {
-      const existing = await db.socialAccount.findUnique({ where: key, select: { id: true, userId: true, user: { select: { lockedAt: true } } } });
-      if (existing?.user.lockedAt) return fail(ACCOUNT_LOCKED);
-      if (existing) return ok({ user: await loadUser(existing.userId), isNew: false, socialAccountIds: [existing.id] });
+      const existing = await existingInstagramLogin(ig.igUserId);
+      if (existing) return existing;
     }
     throw err;
   }
 
   await importInstagramPhoto(userId, ig.profilePictureUrl);
   return ok({ user: await loadUser(userId), isNew: true, socialAccountIds: [socialAccountId, ...(await connectOthers(userId, others))] });
+}
+
+/**
+ * Give access by Instagram: a page an admin made for one of these accounts' @handles, still without a
+ * login, gets that Instagram account connected and becomes theirs. Null when no page waits for them.
+ */
+async function claimWithInstagram(accounts: InstagramLogin[]): Promise<SignInResult | null> {
+  const handles = accounts.filter((a) => a.igUserId).map((a) => normalizeHandle(a.username)).filter(Boolean);
+  if (!handles.length) return null;
+  const waiting = await db.user.findMany({
+    where: { accessInstagram: { in: handles }, passwordHash: null, googleSub: null, socialAccounts: { none: { provider: "INSTAGRAM" } } },
+    select: { id: true, plan: true, lockedAt: true, accessInstagram: true },
+  });
+  const ig = accounts.find((a) => a.igUserId && waiting.some((w) => w.accessInstagram === normalizeHandle(a.username)));
+  const user = ig && waiting.find((w) => w.accessInstagram === normalizeHandle(ig.username));
+  if (!ig || !user) return null;
+  if (user.lockedAt) return fail(ACCOUNT_LOCKED);
+  if ((await db.socialAccount.count({ where: { userId: user.id } })) >= (await connectionLimit({ plan: user.plan }))) {
+    return fail(await connectionLimitMessage(user.plan));
+  }
+
+  let socialAccountId: string;
+  try {
+    socialAccountId = await db.$transaction(async (tx) => {
+      const account = await tx.socialAccount.create({
+        data: { userId: user.id, provider: "INSTAGRAM", providerAccountId: ig.igUserId, ...instagramAccountFields(ig) },
+        select: { id: true },
+      });
+      await tx.user.update({ where: { id: user.id }, data: { accessInstagram: null, signUpMethod: "INSTAGRAM" } });
+      return account.id;
+    });
+  } catch (err) {
+    // The same Instagram account finished signing in in another tab a moment ago.
+    if (isUniqueViolation(err, "providerAccountId")) {
+      const existing = await existingInstagramLogin(ig.igUserId);
+      if (existing) return existing;
+    }
+    throw err;
+  }
+  const others = accounts.filter((a) => a.igUserId !== ig.igUserId);
+  return ok({ user: await loadUser(user.id), isNew: false, socialAccountIds: [socialAccountId, ...(await connectOthers(user.id, others))] });
+}
+
+/** Logs in the owner of an Instagram account connected a moment ago (sign-in raced in another tab). */
+async function existingInstagramLogin(igUserId: string): Promise<SignInResult | null> {
+  const existing = await db.socialAccount.findUnique({
+    where: { provider_providerAccountId: { provider: "INSTAGRAM", providerAccountId: igUserId } },
+    select: { id: true, userId: true, user: { select: { lockedAt: true } } },
+  });
+  if (!existing) return null;
+  if (existing.user.lockedAt) return fail(ACCOUNT_LOCKED);
+  return ok({ user: await loadUser(existing.userId), isNew: false, socialAccountIds: [existing.id] });
 }
 
 /** Connects the other accounts of a sign-in; best effort (some may belong to someone else or exceed the plan). */
