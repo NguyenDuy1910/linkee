@@ -94,7 +94,12 @@
 .lk-dsec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lk-dsec + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
 .lk-dsec h3 { margin: 0; font-size: 13px; font-weight: 600; }
-.lk-dsec__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+/* Template | Background: one full-width switch at the top of the panel. */
+.lk-design__tabs, .lk-design__tabs .tabs__list { width: 100%; }
+.lk-design__tabs .tabs__tab { flex: 1; }
+/* Solid · Gradient · Image: a compact switch under it, so the two don't read as one control. */
+.lk-bgtabs { align-self: flex-start; }
+.lk-bgtabs .tabs__tab { font-size: 13px; }
 /* Background: "Template default" first, then the tab's swatches (rows of 8, then "More …") or the image. */
 .lk-bgpick { display: flex; align-items: flex-start; gap: 10px; }
 .lk-swatches-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

@@ -10,6 +10,7 @@ import { notify, Row, RowInput, RowList } from "@/components/ui";
 import { BACKGROUND_GRADIENTS, BACKGROUND_SOLIDS, GRADIENTS_SHOWN, SOLIDS_SHOWN, backgroundKind, getTemplate, resolveTheme, type Theme } from "@/lib/bio";
 import type { PageContent } from "@/lib/data/types";
 
+type Section = "template" | "background";
 type BackgroundTab = "solid" | "gradient" | "image";
 const HEX = /^[0-9a-f]{6}$/i;
 
@@ -68,8 +69,8 @@ function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonl
 
 /**
  * Design: a panel beside the page (under it on phones), not over it — every pick shows on the page at
- * once. Step 1 picks a Template; clicking one opens step 2, that template's Font · Corners · Button
- * style · Background, with "← Templates" back. × or Esc closes the panel.
+ * once. First: Template | Background side by side. Clicking a template opens its Font · Corners ·
+ * Button style, with "‹ Templates" back. × or Esc closes the panel.
  */
 export function DesignPanel({
   onClose,
@@ -85,6 +86,7 @@ export function DesignPanel({
 }) {
   const theme = content.theme;
   const [step, setStep] = useState<"templates" | "customize">("templates");
+  const [section, setSection] = useState<Section>("template");
   const [tab, setTab] = useState<BackgroundTab>(backgroundKind(theme.background) ?? "solid");
   const [uploading, setUploading] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -206,29 +208,26 @@ export function DesignPanel({
       </header>
       <div className="lk-design__body" ref={bodyRef}>
         {step === "templates" ? (
-          <section className="lk-dsec">
-            <h3>Template</h3>
-            <TemplatePicker {...picker} onOpen={customize} />
-          </section>
-        ) : (
           <>
-            <section className="lk-dsec">
-              <h3>Font</h3>
-              <FontPicker {...picker} />
-            </section>
-            <section className="lk-dsec">
-              <h3>Corners</h3>
-              <CornersPicker {...picker} />
-            </section>
-            <section className="lk-dsec">
-              <h3>Button style</h3>
-              <ButtonStylePicker {...picker} />
-              <ColorRow id="design-button-color" value={resolved.accent} onChange={(accent) => onTheme({ ...themeRef.current, accent })} />
-            </section>
-            <section className="lk-dsec">
-              <div className="lk-dsec__head">
-                <h3>Background</h3>
-                <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(k as BackgroundTab)}>
+            <Tabs className="lk-design__tabs" selectedKey={section} onSelectionChange={(k) => setSection(k as Section)}>
+              <Tabs.ListContainer>
+                <Tabs.List aria-label="Design">
+                  <Tabs.Tab id="template">
+                    Template
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="background">
+                    Background
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </Tabs>
+            {section === "template" ? (
+              <TemplatePicker {...picker} onOpen={customize} />
+            ) : (
+              <section className="lk-dsec" aria-label="Background">
+                <Tabs className="lk-bgtabs" selectedKey={tab} onSelectionChange={(k) => setTab(k as BackgroundTab)}>
                   <Tabs.ListContainer>
                     <Tabs.List aria-label="Background type">
                       <Tabs.Tab id="solid">
@@ -246,34 +245,50 @@ export function DesignPanel({
                     </Tabs.List>
                   </Tabs.ListContainer>
                 </Tabs>
-              </div>
-              <div className="lk-bgpick">
-                {defaultSwatch}
-                {tab === "solid" ? swatches(BACKGROUND_SOLIDS, SOLIDS_SHOWN, "More colors") : null}
-                {tab === "gradient" ? swatches(BACKGROUND_GRADIENTS, GRADIENTS_SHOWN, "More gradients") : null}
-                {tab === "image" ? (
-                  <div className="lk-bgimage">
-                    {image ? (
-                      <span className="lk-bgimage__pick">
-                        <button type="button" className="lk-bgimage__thumb" aria-label="Change image" title="Change image" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
-                          {/* eslint-disable-next-line @next/next/no-img-element -- an upload served by /media */}
-                          <img src={image.image} alt="" />
+                <div className="lk-bgpick">
+                  {defaultSwatch}
+                  {tab === "solid" ? swatches(BACKGROUND_SOLIDS, SOLIDS_SHOWN, "More colors") : null}
+                  {tab === "gradient" ? swatches(BACKGROUND_GRADIENTS, GRADIENTS_SHOWN, "More gradients") : null}
+                  {tab === "image" ? (
+                    <div className="lk-bgimage">
+                      {image ? (
+                        <span className="lk-bgimage__pick">
+                          <button type="button" className="lk-bgimage__thumb" aria-label="Change image" title="Change image" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
+                            {/* eslint-disable-next-line @next/next/no-img-element -- an upload served by /media */}
+                            <img src={image.image} alt="" />
+                          </button>
+                          <button type="button" className="lk-bgimage__x" aria-label="Remove image" title="Remove image" disabled={uploading} onClick={removeImage}>
+                            <Xmark className="lk-icon" aria-hidden />
+                          </button>
+                        </span>
+                      ) : (
+                        <button type="button" className="lk-bgimage__add" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
+                          <Plus className="lk-icon" aria-hidden />
+                          {uploading ? "Uploading…" : "Upload"}
                         </button>
-                        <button type="button" className="lk-bgimage__x" aria-label="Remove image" title="Remove image" disabled={uploading} onClick={removeImage}>
-                          <Xmark className="lk-icon" aria-hidden />
-                        </button>
-                      </span>
-                    ) : (
-                      <button type="button" className="lk-bgimage__add" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
-                        <Plus className="lk-icon" aria-hidden />
-                        {uploading ? "Uploading…" : "Upload"}
-                      </button>
-                    )}
-                    <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
-                  </div>
-                ) : null}
-              </div>
-              {tab === "solid" ? <ColorRow id="design-background-color" value={resolved.baseColor} onChange={setBackground} /> : null}
+                      )}
+                      <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+                    </div>
+                  ) : null}
+                </div>
+                {tab === "solid" ? <ColorRow id="design-background-color" value={resolved.baseColor} onChange={setBackground} /> : null}
+              </section>
+            )}
+          </>
+        ) : (
+          <>
+            <section className="lk-dsec">
+              <h3>Font</h3>
+              <FontPicker {...picker} />
+            </section>
+            <section className="lk-dsec">
+              <h3>Corners</h3>
+              <CornersPicker {...picker} />
+            </section>
+            <section className="lk-dsec">
+              <h3>Button style</h3>
+              <ButtonStylePicker {...picker} />
+              <ColorRow id="design-button-color" value={resolved.accent} onChange={(accent) => onTheme({ ...themeRef.current, accent })} />
             </section>
           </>
         )}
