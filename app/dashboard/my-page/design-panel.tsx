@@ -110,10 +110,36 @@ export function DesignPanel({
     return () => clearTimeout(t);
   }, [step]);
 
+  // Customizing is a history entry, so every usual "back" returns to Templates: the mouse's back button,
+  // a two-finger swipe on a trackpad, Alt+←, a phone's back gesture — as well as "‹ Templates" and Esc.
+  const inHistory = useRef(false);
+  const customize = () => {
+    if (!inHistory.current) {
+      window.history.pushState(null, "");
+      inHistory.current = true;
+    }
+    setStep("customize");
+  };
+  const back = () => (inHistory.current ? window.history.back() : setStep("templates"));
+  useEffect(() => {
+    const onPop = () => {
+      if (!inHistory.current) return;
+      inHistory.current = false;
+      setStep("templates");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      // Closed while customizing: drop the entry so the next Back leaves My Page as usual.
+      if (inHistory.current) window.history.back();
+    };
+  }, []);
+
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
-    onClose();
+    if (step === "customize") back();
+    else onClose();
   };
   async function onImagePicked(file: File | undefined) {
     if (!file) return;
@@ -166,7 +192,7 @@ export function DesignPanel({
     <aside className="lk-design" aria-labelledby="design-title" onKeyDown={onKeyDown}>
       <header className="lk-design__head">
         {step === "customize" ? (
-          <Button variant="ghost" size="sm" className="lk-design__back" onPress={() => setStep("templates")}>
+          <Button variant="ghost" size="sm" className="lk-design__back" onPress={back}>
             <ChevronLeft />
             Templates
           </Button>
@@ -182,7 +208,7 @@ export function DesignPanel({
         {step === "templates" ? (
           <section className="lk-dsec">
             <h3>Template</h3>
-            <TemplatePicker {...picker} onOpen={() => setStep("customize")} />
+            <TemplatePicker {...picker} onOpen={customize} />
           </section>
         ) : (
           <>
