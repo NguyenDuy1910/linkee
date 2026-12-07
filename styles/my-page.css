@@ -67,13 +67,11 @@
 }
 
 /* Design: a panel beside the page (≥1024px: a column on the right, the page stays in view on the
-   left), under it on smaller screens (fixed to the bottom, the page scrolls above it). Two steps:
-   Template, then that template's Font · Corners · Button style · Background. */
+   left), under it on smaller screens (fixed to the bottom, the page scrolls above it). One page,
+   three tabs: Template · Background · Text & buttons. */
 .lk-design { display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--surface); }
 .lk-design__head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 8px 8px 8px 18px; border-bottom: 1px solid var(--separator); }
 .lk-design__head h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; }
-.lk-design__head:has(.lk-design__back) { padding-left: 6px; }
-.lk-design__back { flex: none; gap: 2px; padding-inline: 6px 10px; }
 .lk-design__body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 16px; }
 .lk-design .lk-look--fonts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .lk-design .lk-look--templates { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
@@ -94,9 +92,12 @@
 .lk-dsec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lk-dsec + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
 .lk-dsec h3 { margin: 0; font-size: 13px; font-weight: 600; }
-/* Template | Background: one full-width switch at the top of the panel. */
+/* Template · Background · Text & buttons: one full-width switch at the top of the panel. */
 .lk-design__tabs, .lk-design__tabs .tabs__list { width: 100%; }
-.lk-design__tabs .tabs__tab { flex: 1; }
+.lk-design__tabs .tabs__tab { flex: 1; white-space: nowrap; padding-inline: 8px; }
+@media (max-width: 479px) {
+  .lk-design__tabs .tabs__tab { font-size: 13px; padding-inline: 4px; }
+}
 /* Solid · Gradient · Image: a compact switch under it, so the two don't read as one control. */
 .lk-bgtabs { align-self: flex-start; }
 .lk-bgtabs .tabs__tab { font-size: 13px; }

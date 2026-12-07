@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { ChevronLeft, Plus, Xmark } from "@gravity-ui/icons";
+import { Plus, Xmark } from "@gravity-ui/icons";
 import { Button, Tabs } from "@heroui/react";
 import { ButtonStylePicker, CornersPicker, FontPicker, ShowMoreButton, TemplatePicker, useShowMore } from "@/components/bio/look-pickers";
 import { prepareBackgroundImage } from "@/components/bio/resize-image";
 import { uploadMedia } from "@/components/publishing/upload";
 import { notify, Row, RowInput, RowList } from "@/components/ui";
-import { BACKGROUND_GRADIENTS, BACKGROUND_SOLIDS, GRADIENTS_SHOWN, SOLIDS_SHOWN, backgroundKind, getTemplate, resolveTheme, type Theme } from "@/lib/bio";
+import { BACKGROUND_GRADIENTS, BACKGROUND_SOLIDS, GRADIENTS_SHOWN, SOLIDS_SHOWN, backgroundKind, resolveTheme, type Theme } from "@/lib/bio";
 import type { PageContent } from "@/lib/data/types";
 
-type Section = "template" | "background";
+type Section = "template" | "background" | "text";
 type BackgroundTab = "solid" | "gradient" | "image";
 const HEX = /^[0-9a-f]{6}$/i;
 
@@ -69,8 +69,8 @@ function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonl
 
 /**
  * Design: a panel beside the page (under it on phones), not over it — every pick shows on the page at
- * once. First: Template | Background side by side. Clicking a template opens its Font · Corners ·
- * Button style, with "‹ Templates" back. × or Esc closes the panel.
+ * once. One page, three tabs: Template · Background · Text & buttons (Font, Corners, Button style).
+ * × or Esc closes the panel.
  */
 export function DesignPanel({
   onClose,
@@ -85,7 +85,6 @@ export function DesignPanel({
   ownerId?: string;
 }) {
   const theme = content.theme;
-  const [step, setStep] = useState<"templates" | "customize">("templates");
   const [section, setSection] = useState<Section>("template");
   const [tab, setTab] = useState<BackgroundTab>(backgroundKind(theme.background) ?? "solid");
   const [uploading, setUploading] = useState(false);
@@ -103,45 +102,20 @@ export function DesignPanel({
   const setBackground = (background: Theme["background"]) => onTheme({ ...themeRef.current, background, text: undefined });
   const picker = { theme, onChange: onTheme, content };
 
-  // Each step starts at the top with focus on its heading; the templates step on the chosen template.
+  // Opening puts focus on the panel's heading.
+  useEffect(() => headingRef.current?.focus({ preventScroll: true }), []);
+  // Each tab starts at the top; Template on the chosen template.
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
-    headingRef.current?.focus({ preventScroll: true });
-    if (step !== "templates") return;
+    if (section !== "template") return;
     const t = setTimeout(() => bodyRef.current?.querySelector<HTMLElement>('.lk-look--templates [aria-checked="true"]')?.scrollIntoView({ inline: "center", block: "nearest" }), 50);
     return () => clearTimeout(t);
-  }, [step]);
-
-  // Customizing is a history entry, so every usual "back" returns to Templates: the mouse's back button,
-  // a two-finger swipe on a trackpad, Alt+←, a phone's back gesture — as well as "‹ Templates" and Esc.
-  const inHistory = useRef(false);
-  const customize = () => {
-    if (!inHistory.current) {
-      window.history.pushState(null, "");
-      inHistory.current = true;
-    }
-    setStep("customize");
-  };
-  const back = () => (inHistory.current ? window.history.back() : setStep("templates"));
-  useEffect(() => {
-    const onPop = () => {
-      if (!inHistory.current) return;
-      inHistory.current = false;
-      setStep("templates");
-    };
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("popstate", onPop);
-      // Closed while customizing: drop the entry so the next Back leaves My Page as usual.
-      if (inHistory.current) window.history.back();
-    };
-  }, []);
+  }, [section]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
-    if (step === "customize") back();
-    else onClose();
+    onClose();
   };
   async function onImagePicked(file: File | undefined) {
     if (!file) return;
@@ -193,39 +167,34 @@ export function DesignPanel({
   return (
     <aside className="lk-design" aria-labelledby="design-title" onKeyDown={onKeyDown}>
       <header className="lk-design__head">
-        {step === "customize" ? (
-          <Button variant="ghost" size="sm" className="lk-design__back" onPress={back}>
-            <ChevronLeft />
-            Templates
-          </Button>
-        ) : null}
         <h2 id="design-title" ref={headingRef} tabIndex={-1}>
-          {step === "templates" ? "Design" : getTemplate(theme.preset).label}
+          Design
         </h2>
         <Button variant="ghost" size="sm" isIconOnly aria-label="Close design" onPress={onClose}>
           <Xmark />
         </Button>
       </header>
       <div className="lk-design__body" ref={bodyRef}>
-        {step === "templates" ? (
-          <>
-            <Tabs className="lk-design__tabs" selectedKey={section} onSelectionChange={(k) => setSection(k as Section)}>
-              <Tabs.ListContainer>
-                <Tabs.List aria-label="Design">
-                  <Tabs.Tab id="template">
-                    Template
-                    <Tabs.Indicator />
-                  </Tabs.Tab>
-                  <Tabs.Tab id="background">
-                    Background
-                    <Tabs.Indicator />
-                  </Tabs.Tab>
-                </Tabs.List>
-              </Tabs.ListContainer>
-            </Tabs>
-            {section === "template" ? (
-              <TemplatePicker {...picker} onOpen={customize} />
-            ) : (
+        <Tabs className="lk-design__tabs" selectedKey={section} onSelectionChange={(k) => setSection(k as Section)}>
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="Design">
+              <Tabs.Tab id="template">
+                Template
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="background">
+                Background
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="text">
+                Text & buttons
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
+        {section === "template" ? <TemplatePicker {...picker} /> : null}
+        {section === "background" ? (
               <section className="lk-dsec" aria-label="Background">
                 <Tabs className="lk-bgtabs" selectedKey={tab} onSelectionChange={(k) => setTab(k as BackgroundTab)}>
                   <Tabs.ListContainer>
@@ -273,9 +242,8 @@ export function DesignPanel({
                 </div>
                 {tab === "solid" ? <ColorRow id="design-background-color" value={resolved.baseColor} onChange={setBackground} /> : null}
               </section>
-            )}
-          </>
-        ) : (
+        ) : null}
+        {section === "text" ? (
           <>
             <section className="lk-dsec">
               <h3>Font</h3>
@@ -291,7 +259,7 @@ export function DesignPanel({
               <ColorRow id="design-button-color" value={resolved.accent} onChange={(accent) => onTheme({ ...themeRef.current, accent })} />
             </section>
           </>
-        )}
+        ) : null}
       </div>
     </aside>
   );
