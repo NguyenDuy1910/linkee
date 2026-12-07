@@ -1,10 +1,14 @@
 import "server-only";
+import { DISPLAY_NAME_MAX } from "@/lib/bio";
 import { db } from "@/lib/db";
 import { env, isAiConfigured, isGoogleConfigured, isInstagramConfigured } from "@/lib/env";
 import type { JobStatus, Prisma } from "@/lib/generated/prisma/client";
 import { isWorkerHealthy } from "@/lib/jobs";
 import { fail, iso, isoOrNull, ok } from "@/lib/data/access";
-import type { Plan, Provider, Result } from "@/lib/data/types";
+import { normalizeUsername, parseAccess } from "@/lib/data/account-rules";
+import { isUniqueViolation, usernameError } from "@/lib/data/accounts";
+import { createPageForUser } from "@/lib/data/pages";
+import type { Plan, Provider, Result, User } from "@/lib/data/types";
 
 /**
  * Admin area reads and mutations. No auth in here: every caller (app/admin pages, app/actions/admin.ts)
@@ -36,11 +40,15 @@ export interface AdminUserRow {
   plan: Plan;
   isAdmin: boolean;
   locked: boolean;
-  signUpMethod: "EMAIL" | "GOOGLE" | "INSTAGRAM";
+  signUpMethod: User["signUpMethod"];
   createdAt: string;
   /** Newest session start; null when no session is left. */
   lastSignInAt: string | null;
   instagram: IgStatus;
+  /** Has a way to log in (password, Google or a connected Instagram account). False → Give access. */
+  hasLogin: boolean;
+  /** Without a login: the email or "@handle" given access ("Access given"); null when none yet. */
+  accessGiven: string | null;
 }
 
 export interface AdminConnection {
@@ -112,6 +120,9 @@ const USER_ROW_SELECT = {
   lockedAt: true,
   signUpMethod: true,
   createdAt: true,
+  passwordHash: true,
+  googleSub: true,
+  accessInstagram: true,
   bioPage: { select: { slug: true, displayName: true, avatarUrl: true } },
   sessions: { select: { createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 },
   socialAccounts: { where: { provider: "INSTAGRAM" }, select: { status: true }, orderBy: { createdAt: "asc" }, take: 1 },
@@ -119,7 +130,12 @@ const USER_ROW_SELECT = {
 
 type UserRowDb = Prisma.UserGetPayload<{ select: typeof USER_ROW_SELECT }>;
 
+/** No password, no Google account and no Instagram account connected: nobody can log in yet. */
+const hasLogin = (u: { passwordHash: string | null; googleSub: string | null; socialAccounts: unknown[] }) =>
+  u.passwordHash !== null || u.googleSub !== null || u.socialAccounts.length > 0;
+
 function toRow(u: UserRowDb): AdminUserRow {
+  const login = hasLogin(u);
   return {
     id: u.id,
     name: u.name || u.bioPage?.displayName || u.bioPage?.slug || u.email || "Unnamed",
@@ -133,6 +149,8 @@ function toRow(u: UserRowDb): AdminUserRow {
     createdAt: iso(u.createdAt),
     lastSignInAt: isoOrNull(u.sessions[0]?.createdAt),
     instagram: u.socialAccounts[0]?.status ?? "NONE",
+    hasLogin: login,
+    accessGiven: login ? null : (u.email ?? (u.accessInstagram ? `@${u.accessInstagram}` : null)),
   };
 }
 
@@ -259,6 +277,78 @@ export async function endSessions(id: string, actorId: string): Promise<Result<{
   if (id === actorId) return fail("Use Log out to sign yourself out.");
   const { count } = await db.session.deleteMany({ where: { userId: id } });
   return ok({ ended: count });
+}
+
+// ───────────────────────────── New page / Give access ─────────────────────────────
+
+export const EMAIL_TAKEN = "This email already has a Linkee account";
+export const INSTAGRAM_TAKEN = "This Instagram account is already on Linkee";
+
+/**
+ * New page: an account nobody can log in to yet (no email, password, Google or Instagram), with its
+ * page at linkee.bio/<username>, already set up (public, onboarding done). Give access hands it over.
+ */
+export async function createPage(input: { name: string; username: string }): Promise<Result<{ id: string }>> {
+  const name = input.name.trim();
+  const username = normalizeUsername(input.username);
+  const fieldErrors: Record<string, string> = {};
+  if (!name) fieldErrors.name = "Add a name";
+  else if (name.length > DISPLAY_NAME_MAX) fieldErrors.name = `Keep the name under ${DISPLAY_NAME_MAX} characters`;
+  const uErr = await usernameError(username);
+  if (uErr) fieldErrors.username = uErr;
+  if (Object.keys(fieldErrors).length) return fail("Check the highlighted fields", fieldErrors);
+
+  try {
+    const id = await db.$transaction(async (tx) => {
+      const user = await tx.user.create({ data: { name, signUpMethod: "ADMIN", onboardedAt: new Date() }, select: { id: true } });
+      await createPageForUser(tx, user.id, username, name);
+      return user.id;
+    });
+    return ok({ id });
+  } catch (err) {
+    if (isUniqueViolation(err, "slug")) return fail("Check the highlighted fields", { username: `linkee.bio/${username} is taken` });
+    throw err;
+  }
+}
+
+/**
+ * Give access: the Google email (`User.email`) or Instagram @handle (`User.accessInstagram`) that can
+ * claim this account by logging in with it. Only while nobody can log in yet; a new value replaces the
+ * previous one. Returns the value as shown ("name@gmail.com" / "@handle").
+ */
+export async function giveAccess(id: string, raw: string): Promise<Result<{ access: string }>> {
+  const target = parseAccess(raw);
+  if ("error" in target) return fail(target.error, { access: target.error });
+  const user = await db.user.findUnique({
+    where: { id },
+    select: { passwordHash: true, googleSub: true, socialAccounts: { where: { provider: "INSTAGRAM" }, select: { id: true }, take: 1 } },
+  });
+  if (!user) return fail("This account doesn't exist any more.");
+  if (hasLogin(user)) return fail("This account can log in already.");
+
+  const taken = "email" in target ? EMAIL_TAKEN : INSTAGRAM_TAKEN;
+  if ("email" in target) {
+    const holder = await db.user.findUnique({ where: { email: target.email }, select: { id: true } });
+    if (holder && holder.id !== id) return fail(taken, { access: taken });
+  } else {
+    const [connected, holder] = await Promise.all([
+      db.socialAccount.findFirst({ where: { provider: "INSTAGRAM", username: { equals: target.instagram, mode: "insensitive" } }, select: { id: true } }),
+      db.user.findUnique({ where: { accessInstagram: target.instagram }, select: { id: true } }),
+    ]);
+    if (connected || (holder && holder.id !== id)) return fail(taken, { access: taken });
+  }
+
+  try {
+    await db.user.update({
+      where: { id },
+      data: "email" in target ? { email: target.email, accessInstagram: null } : { email: null, accessInstagram: target.instagram },
+    });
+  } catch (err) {
+    // Taken a moment ago by a sign-up or another Give access.
+    if (isUniqueViolation(err, "email") || isUniqueViolation(err, "accessInstagram")) return fail(taken, { access: taken });
+    throw err;
+  }
+  return ok({ access: "email" in target ? target.email : `@${target.instagram}` });
 }
 
 // ───────────────────────────── Jobs ─────────────────────────────

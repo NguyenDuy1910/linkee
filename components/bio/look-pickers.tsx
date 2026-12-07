@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Button } from "@heroui/react";
 import { BioPage } from "@/components/bio/bio-page";
 import { PageCard } from "@/components/bio/page-card";
-import { BUTTON_FILLS, BUTTON_SHAPES, FONTS, THEMES, lookTheme, resolveTheme, type Theme } from "@/lib/bio";
+import { BUTTON_FILLS, BUTTON_SHAPES, FONTS, FONTS_SHOWN, THEMES, lookTheme, resolveTheme, type Theme } from "@/lib/bio";
+import { pageFontsClass } from "@/lib/page-fonts";
 import type { PageContent, PageLink } from "@/lib/data/types";
 
 /**
@@ -110,26 +112,41 @@ export function TemplatePicker({ theme, onChange, content, name }: PickerProps) 
   );
 }
 
-/** Font cards: the creator's name written in each font. */
+/** Font cards: the creator's name written in each font. The first FONTS_SHOWN, then "More fonts" shows the rest in place. */
 export function FontPicker({ theme, onChange, content, name }: PickerProps) {
   const text = nameOf(content, name);
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  // A page on one of the extra fonts (picked earlier, or by a template) shows them all.
+  const all = more || FONTS.findIndex((f) => f.id === theme.font) >= FONTS_SHOWN;
+  const showMore = () => {
+    setMore(true);
+    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-value="${FONTS[FONTS_SHOWN].id}"]`)?.focus());
+  };
   return (
-    <RadioGroup
-      label="Font"
-      className="lk-look--fonts"
-      value={theme.font}
-      onPick={(v) => onChange({ ...theme, font: v as Theme["font"] })}
-      options={FONTS.map((f) => ({
-        value: f.id,
-        label: f.label,
-        className: "lk-look__opt--font",
-        inner: (
-          <span className="lk-look__font" style={{ fontFamily: f.stack, fontSize: `${(19 * f.scale).toFixed(1)}px` }}>
-            {text}
-          </span>
-        ),
-      }))}
-    />
+    <div ref={ref} className="lk-fonts">
+      <RadioGroup
+        label="Font"
+        className={`lk-look--fonts ${pageFontsClass}`}
+        value={theme.font}
+        onPick={(v) => onChange({ ...theme, font: v as Theme["font"] })}
+        options={(all ? FONTS : FONTS.slice(0, FONTS_SHOWN)).map((f) => ({
+          value: f.id,
+          label: f.label,
+          className: "lk-look__opt--font",
+          inner: (
+            <span className="lk-look__font" style={{ fontFamily: f.stack, fontSize: `${(19 * f.scale).toFixed(1)}px` }}>
+              {text}
+            </span>
+          ),
+        }))}
+      />
+      {all ? null : (
+        <Button variant="ghost" size="sm" onPress={showMore}>
+          More fonts
+        </Button>
+      )}
+    </div>
   );
 }
 

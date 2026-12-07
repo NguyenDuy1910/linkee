@@ -4,12 +4,31 @@ import { SLUG_MAX, SLUG_MIN } from "@/lib/bio";
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const USERNAME_PATTERN = /^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/;
+/** Instagram usernames: letters, numbers, periods and underscores, up to 30 (stored lowercase). */
+export const INSTAGRAM_HANDLE_PATTERN = /^[a-z0-9._]{1,30}$/;
 export const PASSWORD_MIN = 8;
 /** scrypt input cap: longer passwords only cost CPU. */
 export const PASSWORD_MAX = 200;
 
 export const normalizeUsername = (raw: string) => raw.trim().toLowerCase();
 export const normalizeEmail = (raw: string) => raw.trim().toLowerCase();
+/** "@Maya.Makes " → "maya.makes". */
+export const normalizeHandle = (raw: string) => raw.trim().replace(/^@/, "").toLowerCase();
+
+/** Admin › Users › Give access: who can claim the page — a Google email or an Instagram @handle. */
+export type AccessTarget = { email: string } | { instagram: string };
+
+/** Reads the "Email or @instagram" field: anything with an @ inside is an email, the rest a handle. */
+export function parseAccess(raw: string): AccessTarget | { error: string } {
+  const value = raw.trim();
+  if (!value) return { error: "Add an email or @instagram" };
+  if (value.slice(1).includes("@")) {
+    const email = normalizeEmail(value);
+    return EMAIL_PATTERN.test(email) && email.length <= 254 ? { email } : { error: "That email doesn't look right" };
+  }
+  const handle = normalizeHandle(value);
+  return INSTAGRAM_HANDLE_PATTERN.test(handle) ? { instagram: handle } : { error: "That Instagram username doesn't look right" };
+}
 
 /** Shape problems only (no availability), in the order the user can fix them. */
 export function usernameShapeError(username: string): string | null {

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/data/session";
+import { getCurrentUser, pageOwnerFor } from "@/lib/data/session";
 import type { MediaItem, Result } from "@/lib/data/types";
 import { MediaError, saveUpload, toMediaItem } from "@/lib/media";
 
 /**
  * Upload one file (New post, My Page photo, onboarding photo).
  *   POST /api/media — multipart/form-data, field `file`
- *   Images: JPEG/PNG/WebP ≤ 8 MB (normalized to JPEG); videos: MP4/MOV ≤ 100 MB; per-plan quota.
+ *   POST /api/media?owner=<userId> — admins only (Admin › Users › Edit page): stored for that account
+ *   Images: JPEG/PNG/WebP ≤ 8 MB (normalized to JPEG); videos: MP4/MOV ≤ 100 MB; per-plan quota (the owner's).
  * Responds with `Result<MediaItem>`; `url` is the same-origin path `/media/<key>`.
  */
 const json = (body: Result<MediaItem>, status: number) => NextResponse.json(body, { status });
@@ -15,8 +15,8 @@ const json = (body: Result<MediaItem>, status: number) => NextResponse.json(body
 export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) return json({ ok: false, error: "Sign in to upload files." }, 401);
-  const account = await db.user.findUnique({ where: { id: user.id }, select: { plan: true } });
-  if (!account) return json({ ok: false, error: "Sign in to upload files." }, 401);
+  const owner = await pageOwnerFor(user, new URL(request.url).searchParams.get("owner"));
+  if (!owner) return json({ ok: false, error: "Not found." }, 404);
 
   let file: FormDataEntryValue | null;
   try {
@@ -28,8 +28,8 @@ export async function POST(request: Request) {
 
   try {
     const asset = await saveUpload({
-      userId: user.id,
-      plan: account.plan,
+      userId: owner.id,
+      plan: owner.plan,
       contentType: file.type,
       body: file.stream(),
       originalName: file instanceof File ? file.name : undefined,

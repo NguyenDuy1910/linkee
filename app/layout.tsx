@@ -1,20 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Bricolage_Grotesque, Caveat, Fraunces, Geologica, Inter, Nunito, Space_Mono } from "next/font/google";
+import { Geologica } from "next/font/google";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
-/** The one product font. */
+/** The one product font. Creator page fonts are lib/page-fonts.ts (loaded with creator pages only). */
 const geologica = Geologica({ variable: "--font-geologica", subsets: ["latin"] });
-
-/* Creator page fonts (Design → Font): they style the creator's page only, so they aren't preloaded. */
-const pageSans = Inter({ variable: "--font-page-sans", subsets: ["latin"], preload: false });
-const pageSerif = Fraunces({ variable: "--font-page-serif", subsets: ["latin"], preload: false });
-const pageMono = Space_Mono({ variable: "--font-page-mono", subsets: ["latin"], weight: ["400", "700"], preload: false });
-const pageRounded = Nunito({ variable: "--font-page-rounded", subsets: ["latin"], preload: false });
-const pageDisplay = Bricolage_Grotesque({ variable: "--font-page-display", subsets: ["latin"], preload: false });
-const pageScript = Caveat({ variable: "--font-page-script", subsets: ["latin"], preload: false });
-
-const fontVariables = [geologica, pageSans, pageSerif, pageMono, pageRounded, pageDisplay, pageScript].map((f) => f.variable).join(" ");
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL ?? "http://localhost:3000"),
@@ -31,7 +21,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${fontVariables} h-full`}>
+    <html lang="en" className={`${geologica.variable} h-full`}>
       <body className="min-h-full">
         <Providers>
           {children}

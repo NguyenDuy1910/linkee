@@ -17,8 +17,8 @@ export interface User {
   email: string;
   name: string;
   plan: Plan;
-  /** How the account was created; the onboarding Profile step uses it for its "Filled in from…" note. */
-  signUpMethod: "EMAIL" | "GOOGLE" | "INSTAGRAM";
+  /** How the account was created (ADMIN: Admin › Users › New page, until claimed); the onboarding Profile step uses it for its "Filled in from…" note. */
+  signUpMethod: "EMAIL" | "GOOGLE" | "INSTAGRAM" | "ADMIN";
   /** Username of the creator whose referral link or "Get yours like …" badge brought this user. */
   referredBy: string | null;
   /** False until onboarding is finished or skipped. */

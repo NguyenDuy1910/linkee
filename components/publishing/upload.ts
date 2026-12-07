@@ -3,14 +3,20 @@ import type { MediaItem, Result } from "@/lib/data/types";
 /**
  * Uploads one file to `POST /api/media` (multipart, field `file`). Uses XMLHttpRequest so the
  * caller gets real upload progress (0–100). Resolves to the server's `Result<MediaItem>`; network
- * failures become a user-facing error instead of throwing.
+ * failures become a user-facing error instead of throwing. `ownerId` (Admin › Users › Edit page):
+ * the file belongs to that account.
  */
-export function uploadMedia(file: File | Blob, name: string, onProgress?: (pct: number) => void): Promise<Result<MediaItem>> {
+export function uploadMedia(
+  file: File | Blob,
+  name: string,
+  onProgress?: (pct: number) => void,
+  opts?: { ownerId?: string },
+): Promise<Result<MediaItem>> {
   const { promise, resolve } = Promise.withResolvers<Result<MediaItem>>();
   const form = new FormData();
   form.append("file", file, name);
   const xhr = new XMLHttpRequest();
-  xhr.open("POST", "/api/media");
+  xhr.open("POST", opts?.ownerId ? `/api/media?owner=${encodeURIComponent(opts.ownerId)}` : "/api/media");
   xhr.responseType = "json";
   if (onProgress) {
     xhr.upload.onprogress = (e) => {

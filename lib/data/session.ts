@@ -42,6 +42,25 @@ export async function requireAdmin(): Promise<User> {
   return user;
 }
 
+export type PageOwner = { id: string; plan: User["plan"] };
+
+/**
+ * Whose page `user` may edit: their own (no `ownerId`, or their own id), or — admins only (Admin ›
+ * Users › Edit page) — the account `ownerId`. Null otherwise (or when that account doesn't exist).
+ */
+export async function pageOwnerFor(user: User, ownerId?: string | null): Promise<PageOwner | null> {
+  if (!ownerId || ownerId === user.id) return { id: user.id, plan: user.plan };
+  if (!user.isAdmin) return null;
+  return db.user.findUnique({ where: { id: ownerId }, select: { id: true, plan: true } });
+}
+
+/** My Page actions: the page owner per `pageOwnerFor`; anyone else gets a 404. */
+export async function requirePageOwner(ownerId?: string | null): Promise<PageOwner> {
+  const owner = await pageOwnerFor(await requireUser(), ownerId);
+  if (!owner) notFound();
+  return owner;
+}
+
 /** Server functions / route handlers only (cookies can't be set while rendering). */
 export async function startSession(userId: string): Promise<void> {
   const token = randomToken();

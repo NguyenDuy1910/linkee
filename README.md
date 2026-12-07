@@ -21,6 +21,10 @@ npm run dev                        # http://localhost:3000 (also starts the job 
   in Admin › Users. Admin › Settings changes plan limits, the upgrade link, the AI switch and model, and
   whether new sign-ups are open, without a deploy. Admin › Prompts edits the AI instructions per provider
   (public reply, DM, comment category); the app always adds the Reply style, the thread and the output format.
+- Admin › Users › **New page** makes a page for a client (no login yet) and opens its editor
+  (`/admin/users/<id>/page`). **Give access** hands it over: an email is claimed with Continue with
+  Google (email + password sign-up can't claim it, since emails aren't verified), an @instagram handle
+  with Continue with Instagram.
 - Meta must reach the app over public HTTPS for webhooks and media publishing: use a tunnel
   (e.g. `cloudflared tunnel --url http://localhost:3000`) and set `APP_URL` to it.
 - Code map: the UI only talks to `lib/data/*` (domain types in `lib/data/types.ts`) and Server

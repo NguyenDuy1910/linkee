@@ -5,22 +5,21 @@
 /* Real phone ratio: the page is laid out at a logical 375×812 and zoomed by --phone-scale into the
    frame, so every preview is an exact miniature of a 375px phone (same line breaks as the public page);
    content scrolls inside the screen. Sizes: default .752 (300px wide), --sm .645, --thumb .3, --canvas
-   set by My Page to fit. Look: a light frosted page card (no bezel, notch, status bar or home bar), so
-   the creator's page is the hero, like a real link-in-bio showcase. */
-.lk-phone { --phone-scale: 0.752; --phone-bezel: 6px; position: relative; flex-shrink: 0; box-sizing: border-box; width: calc(375px * var(--phone-scale) + 2 * var(--phone-bezel)); height: calc(812px * var(--phone-scale) + 2 * var(--phone-bezel)); padding: var(--phone-bezel); border-radius: calc(44px * var(--phone-scale) + var(--phone-bezel)); background: rgba(255, 255, 255, 0.55); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.9), 0 0 0 1px rgba(20, 20, 40, 0.06), 0 32px 64px -32px rgba(20, 20, 40, 0.34), 0 12px 24px -16px rgba(20, 20, 40, 0.16); }
+   set by My Page to fit. Look: just the page with rounded corners and a soft shadow (no rim, bezel,
+   notch, status bar or home bar), so the creator's page is the hero, like a real link-in-bio showcase. */
+.lk-phone { --phone-scale: 0.752; position: relative; flex-shrink: 0; box-sizing: border-box; width: calc(375px * var(--phone-scale)); height: calc(812px * var(--phone-scale)); border-radius: calc(44px * var(--phone-scale)); box-shadow: 0 0 0 1px rgba(20, 20, 40, 0.06), 0 32px 64px -32px rgba(20, 20, 40, 0.34), 0 12px 24px -16px rgba(20, 20, 40, 0.16); }
 .lk-phone__screen { width: 100%; height: 100%; border-radius: calc(44px * var(--phone-scale)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; position: relative; background: #fff; isolation: isolate; }
 .lk-phone__screen::-webkit-scrollbar { display: none; }
 .lk-phone__screen > .lk-bio { zoom: var(--phone-scale); width: 375px; min-height: 812px; }
 .lk-phone--sm { --phone-scale: 0.645; }
-/* My Page canvas: the same card, a touch wider rim (views-page.js BEZEL). */
-.lk-phone--canvas { --phone-scale: 0.8; --phone-bezel: 8px; }
+.lk-phone--canvas { --phone-scale: 0.8; }
 /* Template thumbnail: the page alone, no rim, not interactive. */
-.lk-phone--thumb { --phone-scale: 0.3; --phone-bezel: 0px; border-radius: 16px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px rgba(0,0,0,0.08), 0 8px 18px -12px rgba(20, 20, 40, 0.45); pointer-events: none; }
+.lk-phone--thumb { --phone-scale: 0.3; border-radius: 16px; box-shadow: 0 0 0 1px rgba(0,0,0,0.08), 0 8px 18px -12px rgba(20, 20, 40, 0.45); pointer-events: none; }
 .lk-phone--thumb .lk-phone__screen { border-radius: 16px; overflow: hidden; }
 
 /* Bio page — shared by the public page and every phone preview. One set of sizes (a 375px phone), so
    the canvas, the previews and the public page wrap text identically; only the top padding differs. */
-.lk-bio { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; color: var(--bio-text); background: var(--bio-bg); background-attachment: local; font-family: var(--bio-font); transition: background 300ms, color 300ms; -webkit-font-smoothing: antialiased; }
+.lk-bio { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; color: var(--bio-text); background: var(--bio-bg); background-attachment: local; font-family: var(--bio-font); font-synthesis-weight: none; transition: background 300ms, color 300ms; -webkit-font-smoothing: antialiased; }
 /* The profile photo, blurred, fills the top ~third of the page and fades into the theme background. */
 .lk-bio__backdrop { position: absolute; inset: 0 0 auto; height: 270px; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent); mask-image: linear-gradient(to bottom, #000 35%, transparent); }
 .lk-bio__backdrop::before { content: ""; position: absolute; inset: -48px; background: var(--bio-photo) center / cover no-repeat; filter: blur(32px) saturate(1.25); opacity: 0.55; }
@@ -35,9 +34,29 @@
 .lk-bio__mark:focus-visible, .lk-bio__share:focus-visible { outline: 2px solid var(--bio-text); outline-offset: 2px; }
 button.lk-bio__share { cursor: pointer; }
 .lk-bio__share .lk-icon { width: 18px; height: 18px; }
-.lk-bio__avatar { width: 96px; height: 96px; border-radius: 999px; display: grid; place-items: center; font-size: 32px; font-weight: 600; letter-spacing: -0.02em; background: color-mix(in srgb, var(--bio-text) 9%, var(--bio-base)); color: var(--bio-text); overflow: hidden; box-shadow: 0 0 0 3px color-mix(in srgb, var(--bio-base) 70%, transparent), 0 0 0 4px color-mix(in srgb, var(--bio-text) 8%, transparent), 0 10px 24px -10px rgba(0,0,0,0.3); }
+.lk-bio__avatar { width: 96px; height: 96px; border-radius: 999px; display: grid; place-items: center; font-size: 32px; font-weight: 600; letter-spacing: -0.02em; background: color-mix(in srgb, var(--bio-text) 9%, var(--bio-base)); color: var(--bio-text); overflow: hidden; }
 .lk-bio__avatar img { width: 100%; height: 100%; object-fit: cover; }
 .lk-bio__name { margin: 18px 0 0; font-size: calc(22px * var(--bio-font-scale, 1)); line-height: 1.25; font-weight: 650; letter-spacing: -0.022em; text-align: center; word-break: break-word; text-wrap: balance; }
+/* Cover layout (the Cover template, with a photo): the photo fills the top of the page edge to edge and
+   fades into the base color; the name sits on the fade. The round photo becomes this cover (in the editor
+   it stays the button that changes it), so every mode shares the markup. */
+.lk-bio--cover { --bio-cover: 340px; }
+.lk-bio--cover.lk-bio--page { --bio-cover: clamp(320px, 46vh, 500px); }
+.lk-bio--cover .lk-bio__inner, .lk-bio--cover.lk-bio--page .lk-bio__inner, .lk-bio--cover.lk-bio--phone .lk-bio__inner { padding-top: calc(var(--bio-cover) - 72px); }
+.lk-bio--cover .lk-bio__avatar { position: absolute; z-index: -1; inset: 0 0 auto; width: 100%; height: var(--bio-cover); border-radius: 0; background: none; -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+.lk-bio--cover .lk-bio__avatar img { object-position: center 30%; }
+.lk-bio--cover .lk-bio__name { text-shadow: 0 1px 12px color-mix(in srgb, var(--bio-base) 60%, transparent); }
+.lk-bio--cover .lk-bio__name:not(.lk-bio__field) { font-size: calc(28px * var(--bio-font-scale, 1)); }
+.lk-bio--cover :is(.lk-bio__photo, .lk-bio__avatar-wrap) { position: static; }
+.lk-bio--cover .lk-bio__avatar-wrap::after { content: none; }
+.lk-bio--cover .lk-bio__avatar-wrap:focus-visible { outline: none; }
+.lk-bio--cover .lk-bio__avatar-wrap { display: block; }
+.lk-bio--cover .lk-bio__avatar-wrap:focus-visible .lk-bio__avatar { outline: 2px solid var(--bio-text); outline-offset: -6px; }
+.lk-bio--cover .lk-bio__photo-x { top: 16px; right: 16px; width: 32px; height: 32px; }
+/* Wider than the column: the photo's sides fade out too. */
+@media (min-width: 481px) {
+  .lk-bio--cover.lk-bio--page .lk-bio__avatar { -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent), linear-gradient(to right, transparent, #000 14%, #000 86%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(to bottom, #000 55%, transparent), linear-gradient(to right, transparent, #000 14%, #000 86%, transparent); mask-composite: intersect; }
+}
 .lk-bio__text { margin: 6px 0 0; max-width: 340px; text-align: center; font-size: 15px; line-height: 1.5; color: var(--bio-muted); white-space: pre-line; word-break: break-word; text-wrap: balance; }
 /* Highlights: up to 3 creator-typed numbers, big value over a small label, hairlines between. */
 .lk-bio__stats { list-style: none; margin: 16px 0 0; padding: 0; width: 100%; display: flex; justify-content: center; align-items: stretch; }
@@ -63,7 +82,7 @@ button.lk-bio__share { cursor: pointer; }
 .lk-bio__offer-desc { max-width: 100%; font-size: 13px; line-height: 1.45; color: var(--bio-muted); white-space: pre-line; word-break: break-word; }
 .lk-bio__offer-ends { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--bio-muted); }
 .lk-bio__offer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.lk-bio__code { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 34px; padding: 0 10px 0 12px; box-sizing: border-box; border: 1.5px dashed color-mix(in srgb, var(--bio-text) 42%, transparent); border-radius: min(var(--bio-radius), 10px); background: transparent; color: var(--bio-text); font-family: var(--font-page-mono), ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
+.lk-bio__code { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 34px; padding: 0 10px 0 12px; box-sizing: border-box; border: 1.5px dashed color-mix(in srgb, var(--bio-text) 42%, transparent); border-radius: min(var(--bio-radius), 10px); background: transparent; color: var(--bio-text); font-family: var(--font-page-space-mono), ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
 button.lk-bio__code:hover { background: color-mix(in srgb, var(--bio-text) 6%, transparent); border-color: color-mix(in srgb, var(--bio-text) 60%, transparent); }
 .lk-bio__code:focus-visible { outline: 2px solid var(--bio-text); outline-offset: 2px; }
 .lk-bio__code-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -83,8 +102,8 @@ a.lk-bio__social:focus-visible { outline: 2px solid var(--bio-text); outline-off
 .lk-bio__links { width: 100%; margin-top: 28px; display: flex; flex-direction: column; gap: 12px; }
 /* Link buttons: 56px, 500 weight, balanced wrapping, symmetric 44px side room (the edit pencil and the
    hidden marker sit there, so the page wraps the same in every mode). Pill radius is capped at 28px so a
-   two-line title stays a soft rectangle; a template may swap the soft shadow for a hard one. */
-.lk-bio__link { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; padding: 14px 44px; box-sizing: border-box; border-radius: min(var(--bio-radius), 28px); border: 1.5px solid var(--bio-btn-border); background: var(--bio-btn-bg); color: var(--bio-btn-text); font-family: inherit; font-size: calc(15px * var(--bio-font-scale, 1)); line-height: 1.3; font-weight: 500; letter-spacing: -0.006em; text-align: center; text-wrap: balance; text-decoration: none; word-break: break-word; cursor: pointer; box-shadow: var(--bio-btn-shadow, 0 1px 2px rgba(0,0,0,0.06), 0 4px 12px -6px rgba(0,0,0,0.16)); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 150ms; }
+   two-line title stays a soft rectangle. Translucent (Soft) buttons frost what's behind them. */
+.lk-bio__link { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; padding: 14px 44px; box-sizing: border-box; border-radius: min(var(--bio-radius), 28px); border: 1.5px solid var(--bio-btn-border); background: var(--bio-btn-bg); color: var(--bio-btn-text); font-family: inherit; font-size: calc(15px * var(--bio-font-scale, 1)); line-height: 1.3; font-weight: 500; letter-spacing: -0.006em; text-align: center; text-wrap: balance; text-decoration: none; word-break: break-word; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.06), 0 4px 12px -6px rgba(0,0,0,0.16); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 150ms; }
 .lk-bio__link:hover { transform: translateY(-1px); filter: brightness(1.05); }
 .lk-bio__link:active { transform: translateY(0) scale(0.99); }
 .lk-bio__link:focus-visible { outline: 2px solid var(--bio-text); outline-offset: 3px; }
@@ -204,8 +223,7 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-bio__offer-flag { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; font-size: 11px; line-height: 16px; font-weight: 600; background: color-mix(in srgb, var(--bio-text) 10%, var(--bio-base)); }
 .lk-bio__offer-flag .lk-icon { width: 12px; height: 12px; }
 .lk-bio__offer-ends[data-ended="true"] { color: var(--danger); }
-.lk-bio__offers-note { margin: 14px 0 0; font-size: 13px; line-height: 1.45; text-align: center; color: var(--bio-muted); text-wrap: balance; }
-.lk-bio--edit .lk-bio__offers + .lk-bio__add, .lk-bio--edit .lk-bio__offers-note + .lk-bio__add { margin-top: 12px; }
+.lk-bio--edit .lk-bio__offers + .lk-bio__add { margin-top: 12px; }
 /* An offer being edited: the link editor's lifted card, in the page's text colours. */
 .lk-bio--edit .lk-bio__oed { flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 12px; background: color-mix(in srgb, var(--bio-text) 6%, var(--bio-base)); color: var(--bio-text); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .lk-bio__oed-top { display: flex; align-items: flex-start; gap: 10px; }
@@ -221,7 +239,7 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-bio__oed-img-label .lk-icon { width: 18px; height: 18px; }
 .lk-bio__oed-imgwrap .lk-bio__photo-x { opacity: 1; right: -6px; top: -6px; }
 .lk-bio__oed-desc { resize: none; overflow: hidden; field-sizing: content; min-height: 0; font-size: 13px; line-height: 1.45; }
-.lk-bio__oed-code { height: 38px; font-family: var(--font-page-mono), ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
+.lk-bio__oed-code { height: 38px; font-family: var(--font-page-space-mono), ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
 .lk-bio__oed-code::placeholder { font-family: var(--bio-font); font-weight: 400; letter-spacing: 0; }
 .lk-bio__oed-day { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 12px; border-radius: 12px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 13px; }
 .lk-bio__oed-day > label { flex-shrink: 0; opacity: 0.75; }
@@ -229,8 +247,6 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-bio__oed-day input:focus { outline-color: color-mix(in srgb, currentColor 45%, transparent); }
 .lk-bio__oed-day .lk-bio__led-btn { width: 30px; height: 30px; }
 
-/* Sections side by side in Design: only the pair itself gets the divider on desktop. */
-.lk-dsec__pair > .lk-dsec { padding-top: 0; border-top: 0; }
 /* Design pickers (L.look): every option is drawn, the label is secondary. Shared with onboarding. */
 .lk-look { display: grid; gap: 10px; }
 .lk-look__opt { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; border-radius: 14px; cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
@@ -242,16 +258,19 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-look__opt--template:hover .lk-look__thumb { transform: translateY(-2px); }
 .lk-look__opt--template[aria-checked="true"] .lk-look__thumb { box-shadow: 0 0 0 2px var(--accent); }
 .lk-look__opt--template:focus-visible .lk-look__thumb { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus, var(--accent)); }
-/* Font, Corners, Button style: bordered cards. */
-.lk-look--fonts { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+/* Font, Corners, Button style: bordered cards. Fonts: 4 across (2 on phones), "More fonts" under them. */
+.lk-fonts { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.lk-fonts > .lk-look { align-self: stretch; }
+.lk-look--fonts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .lk-look--chips { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .lk-look__opt--font, .lk-look__opt--chip { justify-content: center; padding: 10px 8px 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 150ms, box-shadow 150ms; }
 .lk-look__opt--font { min-height: 76px; }
 .lk-look__opt--font:hover, .lk-look__opt--chip:hover { background: var(--default); }
 .lk-look__opt--font[aria-checked="true"], .lk-look__opt--chip[aria-checked="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .lk-look__opt--font:focus-visible, .lk-look__opt--chip:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 2px var(--surface), 0 0 0 4px var(--focus, var(--accent)); }
-.lk-look__font { max-width: 100%; color: var(--foreground); line-height: 1.25; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lk-look__corner { width: 100%; height: 30px; display: grid; place-items: center; }
+.lk-look__font { max-width: 100%; color: var(--foreground); line-height: 1.25; font-weight: 600; font-synthesis-weight: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Corners and Button style draw at the same height, so the two rows line up. */
+.lk-look__corner { width: 100%; height: 34px; display: grid; place-items: center; }
 .lk-look__corner i { width: 84%; max-width: 80px; height: 20px; box-sizing: border-box; border: 1.5px solid var(--foreground); background: var(--default); }
 .lk-look__tile { width: 100%; height: 34px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; background-size: cover; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.06); }
 .lk-look__btn { width: 66%; max-width: 72px; height: 20px; box-sizing: border-box; border: 1.5px solid transparent; display: grid; place-items: center; }

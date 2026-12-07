@@ -3,14 +3,15 @@ import { Copy, EyeSlash } from "@gravity-ui/icons";
 import { ShareNodes } from "@/components/icons/share-nodes";
 import { SocialIcon } from "@/components/bio/social-icon";
 import { BioTabs, OfferCode } from "@/components/bio/bio-tabs";
-import { formatOfferDay, initials, isOfferExpired, shownHighlights, shownOffers, socialPlatformLabel, themeVars, type SocialLink, type Theme } from "@/lib/bio";
+import { formatOfferDay, getTemplate, initials, isOfferExpired, shownHighlights, shownOffers, socialPlatformLabel, themeVars, type SocialLink, type Theme } from "@/lib/bio";
+import { pageFontsClass } from "@/lib/page-fonts";
 import type { PageContent, PageHighlight, PageLink, PageOffer } from "@/lib/data/types";
 
 /**
  * The creator page renderer (server-safe, no hooks), shared by the public page and every preview.
  * Top to bottom: Linkee mark (public) · Share · photo · name · highlights · bio · Links | Offers switch
  * (only when an offer is shown) · links or offers · social icons · "Get yours like <name>".
- * mode: "public" (the live page; the switch is a client component) · "preview" (inside a PageCard) ·
+ * mode: "public" (the live page and My Page's Preview; the switch is a client component) · "preview" (inside a PageCard) ·
  * "thumb" (template thumbnail: static markup, no links or headings, safe inside a radio option).
  * My Page's editable canvas builds on the exported pieces so every mode wraps text identically.
  */
@@ -29,14 +30,16 @@ export function BioShell({
   share?: ReactNode;
   /** Top-left Linkee mark (public page only). */
   mark?: ReactNode;
-  /** The profile photo, drawn blurred behind the top of the page so it doesn't start empty. */
+  /** The profile photo, drawn blurred behind the top of the page so it doesn't start empty (Cover: the photo itself is the top). */
   backdrop?: string | null;
   children: ReactNode;
 }) {
-  const cls = mode === "public" ? "lk-bio--page" : `lk-bio--phone${mode === "edit" ? " lk-bio--edit" : mode === "thumb" ? " lk-bio--thumb" : ""}`;
+  // Cover layout: the BioFace photo becomes the full-width top (styles/bio.css), so no blurred backdrop.
+  const cover = Boolean(backdrop) && getTemplate(theme.preset).layout === "cover";
+  const cls = `${mode === "public" ? "lk-bio--page" : `lk-bio--phone${mode === "edit" ? " lk-bio--edit" : mode === "thumb" ? " lk-bio--thumb" : ""}`}${cover ? " lk-bio--cover" : ""}`;
   return (
-    <div className={`lk-bio ${cls}`} style={themeVars(theme) as CSSProperties}>
-      {backdrop && mode !== "thumb" ? (
+    <div className={`lk-bio ${pageFontsClass} ${cls}`} style={themeVars(theme) as CSSProperties}>
+      {backdrop && !cover && mode !== "thumb" ? (
         <div className="lk-bio__backdrop" aria-hidden style={{ "--bio-photo": `url(${JSON.stringify(backdrop)})` } as CSSProperties} />
       ) : null}
       <div className="lk-bio__inner">
@@ -79,14 +82,14 @@ export function BioHighlights({ highlights }: { highlights: PageHighlight[] }) {
 }
 
 /** Social icons as filled circles (theme text colour, base colour glyph). */
-export function BioSocials({ socials, linked }: { socials: SocialLink[]; linked: boolean }) {
+export function BioSocials({ socials, linked, newTab = false }: { socials: SocialLink[]; linked: boolean; newTab?: boolean }) {
   const shown = socials.filter((s) => s.url.trim());
   if (!shown.length) return null;
   return (
     <div className="lk-bio__socials">
       {shown.map((s) =>
         linked ? (
-          <a key={s.platform} className="lk-bio__social" href={s.url} aria-label={socialPlatformLabel(s.platform)} rel="noopener me">
+          <a key={s.platform} className="lk-bio__social" href={s.url} target={newTab ? "_blank" : undefined} aria-label={socialPlatformLabel(s.platform)} rel="noopener me">
             <SocialIcon platform={s.platform} className="lk-icon" />
           </a>
         ) : (
@@ -101,10 +104,10 @@ export function BioSocials({ socials, linked }: { socials: SocialLink[]; linked:
 
 /**
  * One offer: image left, title, description, "Ends Dec 31", code chip, "Get offer". `live` (public
- * page) makes the code copyable and "Get offer" a link to `href`; otherwise everything is drawn but inert
- * (previews and the editor).
+ * page) makes the code copyable and "Get offer" a link to `href` (in a new tab with `newTab`); otherwise
+ * everything is drawn but inert (previews and the editor).
  */
-export function OfferCard({ offer, live = false, href, now }: { offer: PageOffer; live?: boolean; href?: string; now?: Date }) {
+export function OfferCard({ offer, live = false, href, newTab = false, now }: { offer: PageOffer; live?: boolean; href?: string; newTab?: boolean; now?: Date }) {
   const ended = isOfferExpired(offer, now);
   const code = offer.code.trim();
   return (
@@ -137,7 +140,7 @@ export function OfferCard({ offer, live = false, href, now }: { offer: PageOffer
             ) : null}
             {offer.url ? (
               live && href ? (
-                <a className="lk-bio__offer-cta" href={href} rel="noopener">
+                <a className="lk-bio__offer-cta" href={href} target={newTab ? "_blank" : undefined} rel="noopener">
                   Get offer
                 </a>
               ) : (
@@ -152,7 +155,7 @@ export function OfferCard({ offer, live = false, href, now }: { offer: PageOffer
 }
 
 /** The footer doubles as the invitation: "Get yours like <name>". */
-export function BioBadge({ name, href }: { name: string; href?: string }) {
+export function BioBadge({ name, href, newTab = false }: { name: string; href?: string; newTab?: boolean }) {
   const inner = (
     <>
       <span className="lk-bio__badge-mark">L</span>
@@ -164,7 +167,7 @@ export function BioBadge({ name, href }: { name: string; href?: string }) {
   return (
     <div className="lk-bio__foot">
       {href ? (
-        <a className="lk-bio__badge" href={href}>
+        <a className="lk-bio__badge" href={href} target={newTab ? "_blank" : undefined}>
           {inner}
         </a>
       ) : (
@@ -203,6 +206,7 @@ export function BioPage({
   badgeHref = "/",
   linkHref = (l) => `/go/${l.id}`,
   offerHref = (o) => `/go/o/${o.id}`,
+  newTab = false,
 }: {
   page: PageContent;
   mode: Exclude<BioMode, "edit">;
@@ -214,9 +218,12 @@ export function BioPage({
   badgeHref?: string;
   linkHref?: (link: PageLink) => string;
   offerHref?: (offer: PageOffer) => string;
+  /** Every link on the page opens in a new tab (My Page's Preview, which sits over the editor). */
+  newTab?: boolean;
 }) {
   const thumb = mode === "thumb";
   const live = mode === "public";
+  const target = newTab ? "_blank" : undefined;
   const name = page.displayName.trim() || "Your name";
   const links = page.links.filter((l) => l.visible && l.title.trim()).slice(0, thumb ? 4 : undefined);
   const offers = shownOffers(page.offers);
@@ -228,7 +235,7 @@ export function BioPage({
       </button>
     ) : undefined);
   const mark = live ? (
-    <a className="lk-bio__mark" href={badgeHref} aria-label="Linkee">
+    <a className="lk-bio__mark" href={badgeHref} target={target} aria-label="Linkee">
       L
     </a>
   ) : undefined;
@@ -245,7 +252,7 @@ export function BioPage({
     ) : (
       <nav className="lk-bio__links" aria-label="Links">
         {links.map((l) => (
-          <a key={l.id} className="lk-bio__link" href={live ? linkHref(l) : undefined} rel="noopener">
+          <a key={l.id} className="lk-bio__link" href={live ? linkHref(l) : undefined} target={target} rel="noopener">
             {l.title}
           </a>
         ))}
@@ -259,7 +266,7 @@ export function BioPage({
     <ul className="lk-bio__offers" aria-label="Offers">
       {offers.map((o) => (
         <li key={o.id} className="lk-bio__offer">
-          <OfferCard offer={o} live={live} href={live && o.url ? offerHref(o) : undefined} />
+          <OfferCard offer={o} live={live} href={live && o.url ? offerHref(o) : undefined} newTab={newTab} />
         </li>
       ))}
     </ul>
@@ -283,8 +290,8 @@ export function BioPage({
       ) : (
         linkList
       )}
-      <BioSocials socials={page.socials} linked={live} />
-      <BioBadge name={name} href={live ? badgeHref : undefined} />
+      <BioSocials socials={page.socials} linked={live} newTab={newTab} />
+      <BioBadge name={name} href={live ? badgeHref : undefined} newTab={newTab} />
     </BioShell>
   );
 }
