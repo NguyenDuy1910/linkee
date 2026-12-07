@@ -42,13 +42,13 @@ function ColorRow({ id, value, onChange }: { id: string; value: string; onChange
   );
 }
 
-/** Solid or gradient swatches: the first `shown`, then "More …" shows the rest in place. */
+/** Solid or gradient swatches: the first `shown` (plus the current one), then "More …" shows them all in place. */
 function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonly string[]; shown: number; moreLabel: string; value: Theme["background"]; onPick: (v: string) => void }) {
-  const { ref, all, count, showMore } = useShowMore(shown, values.length, values.findIndex((v) => v === value));
+  const { ref, all, visible, firstExtra, showMore } = useShowMore(values, shown, values.findIndex((v) => v === value));
   return (
     <div ref={ref} className="lk-swatches-wrap">
       <div className="lk-swatches">
-        {values.slice(0, count).map((v, i) => (
+        {visible.map((v, i) => (
           <button
             key={v}
             type="button"
@@ -56,7 +56,7 @@ function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonl
             style={{ background: v }}
             aria-label={v.startsWith("linear") ? "Gradient" : v}
             aria-pressed={value === v}
-            data-more-first={i === shown || undefined}
+            data-more-first={i === firstExtra || undefined}
             onClick={() => onPick(v)}
           />
         ))}

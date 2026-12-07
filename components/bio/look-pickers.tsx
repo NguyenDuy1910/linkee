@@ -88,18 +88,19 @@ function RadioGroup({ label, className, options, value, onPick, firstExtra }: { 
 const nameOf = (content: PageContent, name?: string) => (name ?? content.displayName).trim() || "Your name";
 
 /**
- * Long option lists show their first `shown`, then a "More …" button shows the rest in place (focus
- * moves to the first new option). A pick among the rest shows them all from the start.
+ * Long option lists show their first `shown` (plus the current pick when it's further down), then a
+ * "More …" button shows them all in place; focus moves to the first new option.
  */
-export function useShowMore(shown: number, total: number, pickedIndex: number) {
+export function useShowMore<T>(items: readonly T[], shown: number, pickedIndex: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
-  const all = more || total <= shown || pickedIndex >= shown;
+  const all = more || items.length <= shown;
+  const visible = all ? items : pickedIndex >= shown ? [...items.slice(0, shown), items[pickedIndex]] : items.slice(0, shown);
   const showMore = () => {
     setMore(true);
     requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-more-first]`)?.focus());
   };
-  return { ref, all, count: all ? total : shown, showMore };
+  return { ref, all, visible, firstExtra: all ? shown : undefined, showMore };
 }
 
 export function ShowMoreButton({ label, onPress }: { label: string; onPress: () => void }) {
@@ -113,7 +114,7 @@ export function ShowMoreButton({ label, onPress }: { label: string; onPress: () 
 /** Template thumbnails: the creator's page (samples when it has none) in each template. Picking one also sets its font, corners and button style. */
 export function TemplatePicker({ theme, onChange, content, name }: PickerProps) {
   const base = { ...withSamples(content), displayName: name ?? content.displayName };
-  const { ref, all, count, showMore } = useShowMore(THEMES_SHOWN, THEMES.length, THEMES.findIndex((t) => t.id === theme.preset));
+  const { ref, all, visible, firstExtra, showMore } = useShowMore(THEMES, THEMES_SHOWN, THEMES.findIndex((t) => t.id === theme.preset));
   return (
     <div ref={ref} className="lk-pick">
       <RadioGroup
@@ -121,8 +122,8 @@ export function TemplatePicker({ theme, onChange, content, name }: PickerProps) 
         className="lk-look--templates"
         value={theme.preset}
         onPick={(v) => onChange(lookTheme(v))}
-        firstExtra={all ? THEMES_SHOWN : undefined}
-        options={THEMES.slice(0, count).map((t) => ({
+        firstExtra={firstExtra}
+        options={visible.map((t) => ({
           value: t.id,
           label: t.label,
           className: "lk-look__opt--template",
@@ -144,7 +145,7 @@ export function TemplatePicker({ theme, onChange, content, name }: PickerProps) 
 /** Font cards: the creator's name written in each font. The first FONTS_SHOWN, then "More fonts" shows the rest in place. */
 export function FontPicker({ theme, onChange, content, name }: PickerProps) {
   const text = nameOf(content, name);
-  const { ref, all, count, showMore } = useShowMore(FONTS_SHOWN, FONTS.length, FONTS.findIndex((f) => f.id === theme.font));
+  const { ref, all, visible, firstExtra, showMore } = useShowMore(FONTS, FONTS_SHOWN, FONTS.findIndex((f) => f.id === theme.font));
   return (
     <div ref={ref} className="lk-pick">
       <RadioGroup
@@ -152,8 +153,8 @@ export function FontPicker({ theme, onChange, content, name }: PickerProps) {
         className={`lk-look--fonts ${pageFontsClass}`}
         value={theme.font}
         onPick={(v) => onChange({ ...theme, font: v as Theme["font"] })}
-        firstExtra={all ? FONTS_SHOWN : undefined}
-        options={FONTS.slice(0, count).map((f) => ({
+        firstExtra={firstExtra}
+        options={visible.map((f) => ({
           value: f.id,
           label: f.label,
           className: "lk-look__opt--font",
