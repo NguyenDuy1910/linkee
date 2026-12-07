@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Plus } from "@gravity-ui/icons";
-import { Button, Modal, Tabs } from "@heroui/react";
-import { ButtonStylePicker, CornersPicker, FontPicker, TemplatePicker } from "@/components/bio/look-pickers";
+import { Plus, Xmark } from "@gravity-ui/icons";
+import { Modal, Tabs } from "@heroui/react";
+import { ButtonStylePicker, CornersPicker, FontPicker, ShowMoreButton, TemplatePicker, useShowMore } from "@/components/bio/look-pickers";
 import { prepareBackgroundImage } from "@/components/bio/resize-image";
 import { uploadMedia } from "@/components/publishing/upload";
 import { notify, Row, RowInput, RowList } from "@/components/ui";
-import { BACKGROUND_GRADIENTS, BACKGROUND_SOLIDS, backgroundKind, resolveTheme, type Theme } from "@/lib/bio";
+import { BACKGROUND_GRADIENTS, BACKGROUND_SOLIDS, GRADIENTS_SHOWN, SOLIDS_SHOWN, backgroundKind, resolveTheme, type Theme } from "@/lib/bio";
 import type { PageContent } from "@/lib/data/types";
 
 type BackgroundTab = "solid" | "gradient" | "image";
@@ -39,6 +39,30 @@ function ColorRow({ id, value, onChange }: { id: string; value: string; onChange
         </span>
       </Row>
     </RowList>
+  );
+}
+
+/** Solid or gradient swatches: the first `shown`, then "More …" shows the rest in place. */
+function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonly string[]; shown: number; moreLabel: string; value: Theme["background"]; onPick: (v: string) => void }) {
+  const { ref, all, count, showMore } = useShowMore(shown, values.length, values.findIndex((v) => v === value));
+  return (
+    <div ref={ref} className="lk-swatches-wrap">
+      <div className="lk-swatches">
+        {values.slice(0, count).map((v, i) => (
+          <button
+            key={v}
+            type="button"
+            className="lk-swatch"
+            style={{ background: v }}
+            aria-label={v.startsWith("linear") ? "Gradient" : v}
+            aria-pressed={value === v}
+            data-more-first={i === shown || undefined}
+            onClick={() => onPick(v)}
+          />
+        ))}
+      </div>
+      {all ? null : <ShowMoreButton label={moreLabel} onPress={showMore} />}
+    </div>
   );
 }
 
@@ -127,20 +151,8 @@ export function DesignSheet({
       onClick={() => setBackground(undefined)}
     />
   );
-  const swatches = (values: readonly string[]) => (
-    <div className="lk-swatches">
-      {values.map((v) => (
-        <button
-          key={v}
-          type="button"
-          className="lk-swatch"
-          style={{ background: v }}
-          aria-label={v.startsWith("linear") ? "Gradient" : v}
-          aria-pressed={theme.background === v}
-          onClick={() => setBackground(v)}
-        />
-      ))}
-    </div>
+  const swatches = (values: readonly string[], shown: number, moreLabel: string) => (
+    <Swatches key={moreLabel} values={values} shown={shown} moreLabel={moreLabel} value={theme.background} onPick={setBackground} />
   );
 
   return (
@@ -196,21 +208,20 @@ export function DesignSheet({
                 </div>
                 <div className="lk-bgpick">
                   {defaultSwatch}
-                  {tab === "solid" ? swatches(BACKGROUND_SOLIDS) : null}
-                  {tab === "gradient" ? swatches(BACKGROUND_GRADIENTS) : null}
+                  {tab === "solid" ? swatches(BACKGROUND_SOLIDS, SOLIDS_SHOWN, "More colors") : null}
+                  {tab === "gradient" ? swatches(BACKGROUND_GRADIENTS, GRADIENTS_SHOWN, "More gradients") : null}
                   {tab === "image" ? (
                     <div className="lk-bgimage">
                       {image ? (
-                        <>
-                          {/* eslint-disable-next-line @next/next/no-img-element -- an upload served by /media */}
-                          <img className="lk-bgimage__thumb" src={image.image} alt="" data-busy={uploading || undefined} />
-                          <Button size="sm" variant="secondary" isPending={uploading} onPress={() => fileRef.current?.click()}>
-                            Replace
-                          </Button>
-                          <Button size="sm" variant="ghost" isDisabled={uploading} onPress={removeImage}>
-                            Remove
-                          </Button>
-                        </>
+                        <span className="lk-bgimage__pick">
+                          <button type="button" className="lk-bgimage__thumb" aria-label="Change image" title="Change image" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
+                            {/* eslint-disable-next-line @next/next/no-img-element -- an upload served by /media */}
+                            <img src={image.image} alt="" />
+                          </button>
+                          <button type="button" className="lk-bgimage__x" aria-label="Remove image" title="Remove image" disabled={uploading} onClick={removeImage}>
+                            <Xmark className="lk-icon" aria-hidden />
+                          </button>
+                        </span>
                       ) : (
                         <button type="button" className="lk-bgimage__add" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
                           <Plus className="lk-icon" aria-hidden />

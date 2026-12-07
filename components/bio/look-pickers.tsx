@@ -4,7 +4,7 @@ import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNod
 import { Button } from "@heroui/react";
 import { BioPage } from "@/components/bio/bio-page";
 import { PageCard } from "@/components/bio/page-card";
-import { BUTTON_FILLS, BUTTON_SHAPES, FONTS, FONTS_SHOWN, THEMES, lookTheme, resolveTheme, type Theme } from "@/lib/bio";
+import { BUTTON_FILLS, BUTTON_SHAPES, FONTS, FONTS_SHOWN, THEMES, THEMES_SHOWN, lookTheme, resolveTheme, type Theme } from "@/lib/bio";
 import { pageFontsClass } from "@/lib/page-fonts";
 import type { PageContent, PageLink } from "@/lib/data/types";
 
@@ -16,7 +16,7 @@ import type { PageContent, PageLink } from "@/lib/data/types";
 
 const SAMPLE_LINKS: PageLink[] = ["Shop my favorites", "Watch my latest video", "Join the newsletter"].map((title, i) => ({ id: `sample${i}`, title, url: "", visible: true }));
 const SAMPLE_SOCIALS: PageContent["socials"] = (["instagram", "tiktok", "youtube"] as const).map((platform) => ({ platform, url: "sample" }));
-const CORNER_SAMPLE: Record<string, string> = { square: "3px", rounded: "8px", pill: "999px" };
+const CORNER_SAMPLE: Record<string, string> = { square: "0px", slight: "3px", rounded: "7px", curved: "10px", pill: "999px" };
 
 /** The page as a preview shows it: sample links and icons stand in while the page has none. */
 export function withSamples(content: PageContent): PageContent {
@@ -40,7 +40,7 @@ interface Option {
   inner: ReactNode;
 }
 
-function RadioGroup({ label, className, options, value, onPick }: { label: string; className: string; options: Option[]; value: string; onPick: (value: string) => void }) {
+function RadioGroup({ label, className, options, value, onPick, firstExtra }: { label: string; className: string; options: Option[]; value: string; onPick: (value: string) => void; firstExtra?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const focusable = options.some((o) => o.value === value) ? value : options[0]?.value;
   const pick = (v: string, fromKey: boolean) => {
@@ -73,6 +73,7 @@ function RadioGroup({ label, className, options, value, onPick }: { label: strin
           aria-checked={o.value === value}
           aria-label={o.label}
           data-value={o.value}
+          data-more-first={i === firstExtra || undefined}
           onClick={() => pick(o.value, false)}
           onKeyDown={(e) => onKeyDown(e, i)}
         >
@@ -86,51 +87,73 @@ function RadioGroup({ label, className, options, value, onPick }: { label: strin
 
 const nameOf = (content: PageContent, name?: string) => (name ?? content.displayName).trim() || "Your name";
 
+/**
+ * Long option lists show their first `shown`, then a "More …" button shows the rest in place (focus
+ * moves to the first new option). A pick among the rest shows them all from the start.
+ */
+export function useShowMore(shown: number, total: number, pickedIndex: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const all = more || total <= shown || pickedIndex >= shown;
+  const showMore = () => {
+    setMore(true);
+    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-more-first]`)?.focus());
+  };
+  return { ref, all, count: all ? total : shown, showMore };
+}
+
+export function ShowMoreButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Button variant="ghost" size="sm" className="lk-more" onPress={onPress}>
+      {label}
+    </Button>
+  );
+}
+
 /** Template thumbnails: the creator's page (samples when it has none) in each template. Picking one also sets its font, corners and button style. */
 export function TemplatePicker({ theme, onChange, content, name }: PickerProps) {
   const base = { ...withSamples(content), displayName: name ?? content.displayName };
+  const { ref, all, count, showMore } = useShowMore(THEMES_SHOWN, THEMES.length, THEMES.findIndex((t) => t.id === theme.preset));
   return (
-    <RadioGroup
-      label="Template"
-      className="lk-look--templates"
-      value={theme.preset}
-      onPick={(v) => onChange(lookTheme(v))}
-      options={THEMES.map((t) => ({
-        value: t.id,
-        label: t.label,
-        className: "lk-look__opt--template",
-        inner: (
-          <span className="lk-look__thumb" aria-hidden>
-            {/* The chosen template shows your tweaks to it; the others their own complete look. */}
-            <PageCard size="thumb">
-              <BioPage page={{ ...base, theme: t.id === theme.preset ? theme : lookTheme(t.id) }} mode="thumb" />
-            </PageCard>
-          </span>
-        ),
-      }))}
-    />
+    <div ref={ref} className="lk-pick">
+      <RadioGroup
+        label="Template"
+        className="lk-look--templates"
+        value={theme.preset}
+        onPick={(v) => onChange(lookTheme(v))}
+        firstExtra={all ? THEMES_SHOWN : undefined}
+        options={THEMES.slice(0, count).map((t) => ({
+          value: t.id,
+          label: t.label,
+          className: "lk-look__opt--template",
+          inner: (
+            <span className="lk-look__thumb" aria-hidden>
+              {/* The chosen template shows your tweaks to it; the others their own complete look. */}
+              <PageCard size="thumb">
+                <BioPage page={{ ...base, theme: t.id === theme.preset ? theme : lookTheme(t.id) }} mode="thumb" />
+              </PageCard>
+            </span>
+          ),
+        }))}
+      />
+      {all ? null : <ShowMoreButton label="More templates" onPress={showMore} />}
+    </div>
   );
 }
 
 /** Font cards: the creator's name written in each font. The first FONTS_SHOWN, then "More fonts" shows the rest in place. */
 export function FontPicker({ theme, onChange, content, name }: PickerProps) {
   const text = nameOf(content, name);
-  const ref = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-  // A page on one of the extra fonts (picked earlier, or by a template) shows them all.
-  const all = more || FONTS.findIndex((f) => f.id === theme.font) >= FONTS_SHOWN;
-  const showMore = () => {
-    setMore(true);
-    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-value="${FONTS[FONTS_SHOWN].id}"]`)?.focus());
-  };
+  const { ref, all, count, showMore } = useShowMore(FONTS_SHOWN, FONTS.length, FONTS.findIndex((f) => f.id === theme.font));
   return (
-    <div ref={ref} className="lk-fonts">
+    <div ref={ref} className="lk-pick">
       <RadioGroup
         label="Font"
         className={`lk-look--fonts ${pageFontsClass}`}
         value={theme.font}
         onPick={(v) => onChange({ ...theme, font: v as Theme["font"] })}
-        options={(all ? FONTS : FONTS.slice(0, FONTS_SHOWN)).map((f) => ({
+        firstExtra={all ? FONTS_SHOWN : undefined}
+        options={FONTS.slice(0, count).map((f) => ({
           value: f.id,
           label: f.label,
           className: "lk-look__opt--font",
@@ -141,11 +164,7 @@ export function FontPicker({ theme, onChange, content, name }: PickerProps) {
           ),
         }))}
       />
-      {all ? null : (
-        <Button variant="ghost" size="sm" onPress={showMore}>
-          More fonts
-        </Button>
-      )}
+      {all ? null : <ShowMoreButton label="More fonts" onPress={showMore} />}
     </div>
   );
 }
@@ -155,7 +174,7 @@ export function CornersPicker({ theme, onChange }: PickerProps) {
   return (
     <RadioGroup
       label="Corners"
-      className="lk-look--chips"
+      className="lk-look--chips lk-look--corners"
       value={theme.buttonShape}
       onPick={(v) => onChange({ ...theme, buttonShape: v as Theme["buttonShape"] })}
       options={BUTTON_SHAPES.map((c) => ({

@@ -243,8 +243,10 @@ export const FONTS_SHOWN = 8;
 
 /** Corners (theme.buttonShape), in display order. */
 export const BUTTON_SHAPES = [
-  { id: "square", label: "Square", radius: "4px" },
+  { id: "square", label: "Square", radius: "0px" },
+  { id: "slight", label: "Slight", radius: "6px" },
   { id: "rounded", label: "Rounded", radius: "14px" },
+  { id: "curved", label: "Curved", radius: "22px" },
   { id: "pill", label: "Pill", radius: "9999px" },
 ] as const;
 export type ButtonShape = (typeof BUTTON_SHAPES)[number]["id"];
@@ -286,40 +288,65 @@ export interface Template {
 
 const TEMPLATE_BASE = [
   { id: "minimal", label: "Minimal", background: "#ffffff", baseColor: "#ffffff", text: "#18181b", muted: "#52525b", accent: "#18181b", accentText: "#ffffff", font: "inter", shape: "rounded", fill: "solid" },
+  { id: "paper", label: "Paper", background: "#faf8f4", baseColor: "#faf8f4", text: "#1a1a1a", muted: "#5c5750", accent: "#1a1a1a", accentText: "#faf8f4", font: "dm-serif-display", shape: "square", fill: "outline" },
   { id: "noir", label: "Noir", background: "#141414", baseColor: "#141414", text: "#f5f5f4", muted: "#a8a29e", accent: "#f5f5f4", accentText: "#141414", btnBorder: "rgba(245, 245, 244, 0.4)", font: "manrope", shape: "pill", fill: "outline" },
   { id: "linen", label: "Linen", background: "#f3eee6", baseColor: "#f3eee6", text: "#2e2721", muted: "#6b5f53", accent: "#4a3b2f", accentText: "#f8f4ee", font: "instrument-serif", shape: "pill", fill: "solid" },
+  { id: "mint", label: "Mint", background: "#e3f4ec", baseColor: "#e3f4ec", text: "#12352a", muted: "#3f5f53", accent: "#1f5a47", accentText: "#ffffff", font: "plus-jakarta-sans", shape: "pill", fill: "solid" },
   { id: "sage", label: "Sage", background: "#56614a", baseColor: "#56614a", text: "#f6f4ec", muted: "#e4e7da", accent: "#ffffff", accentText: "#3c4433", font: "dm-sans", shape: "pill", fill: "soft" },
   { id: "blush", label: "Blush", background: "#f5e1df", baseColor: "#f5e1df", text: "#3d2328", muted: "#6c4a4f", accent: "#9a5560", accentText: "#ffffff", font: "playfair-display", shape: "pill", fill: "solid" },
+  { id: "peach", label: "Peach", background: "linear-gradient(170deg, #ffdcc6 0%, #f8b4a8 100%)", baseColor: "#fbc8b7", text: "#3a1d17", muted: "#5e3830", accent: "#ffffff", accentText: "#3a1d17", font: "dm-sans", shape: "curved", fill: "solid" },
+  { id: "lemon", label: "Lemon", background: "#fbf1c7", baseColor: "#fbf1c7", text: "#1f1a0a", muted: "#5a4f2c", accent: "#1f1a0a", accentText: "#fbf1c7", font: "space-grotesk", shape: "slight", fill: "solid" },
   { id: "cobalt", label: "Cobalt", background: "#1e3a8a", baseColor: "#1e3a8a", text: "#ffffff", muted: "#c9d3f5", accent: "#ffffff", accentText: "#1e3a8a", font: "space-grotesk", shape: "rounded", fill: "solid" },
   { id: "clay", label: "Clay", background: "#8f4a30", baseColor: "#8f4a30", text: "#fff8f1", muted: "#f6e4d8", accent: "#f6ebdd", accentText: "#5a2c1a", font: "syne", shape: "rounded", fill: "solid" },
+  { id: "mocha", label: "Mocha", background: "#2b211c", baseColor: "#2b211c", text: "#f4ebe1", muted: "#cdbfb1", accent: "#f4ebe1", accentText: "#2b211c", font: "fraunces", shape: "curved", fill: "soft" },
   { id: "dusk", label: "Dusk", background: "linear-gradient(180deg, #4a4068 0%, #1f2a44 100%)", baseColor: "#3a3758", text: "#f3f0fa", muted: "#cdc7de", accent: "#f3f0fa", accentText: "#2a2440", btnBorder: "rgba(243, 240, 250, 0.45)", font: "plus-jakarta-sans", shape: "pill", fill: "outline" },
+  { id: "lime", label: "Lime", background: "#0d0d0d", baseColor: "#0d0d0d", text: "#f5f5f5", muted: "#b5b5b5", accent: "#d4f871", accentText: "#0d0d0d", font: "unbounded", shape: "slight", fill: "solid" },
   { id: "photo", label: "Photo", background: "#bfb0a9", image: "/templates/photo.jpg", baseColor: "#bfb0a9", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "manrope", shape: "pill", fill: "soft" },
+  { id: "grove", label: "Grove", background: "#635b3e", image: "/templates/grove.jpg", baseColor: "#635b3e", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "lora", shape: "rounded", fill: "soft" },
+  { id: "alpine", label: "Alpine", background: "#6e6e83", image: "/templates/alpine.jpg", baseColor: "#6e6e83", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "be-vietnam-pro", shape: "pill", fill: "solid" },
+  { id: "night", label: "Night", background: "#3c4868", image: "/templates/night.jpg", baseColor: "#3c4868", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "montserrat", shape: "pill", fill: "outline" },
   { id: "cover", label: "Cover", background: "#1c1917", baseColor: "#1c1917", text: "#fafaf9", muted: "#d6d3d1", accent: "#ffffff", accentText: "#1c1917", font: "fraunces", shape: "rounded", fill: "solid", layout: "cover" },
+  { id: "portrait", label: "Portrait", background: "#f4efe8", baseColor: "#f4efe8", text: "#231e1a", muted: "#5d544c", accent: "#231e1a", accentText: "#f4efe8", font: "instrument-serif", shape: "pill", fill: "solid", layout: "cover" },
 ] as const satisfies readonly Template[];
 
 export type TemplateId = (typeof TEMPLATE_BASE)[number]["id"];
 
 /** Templates (Design → Template): each a complete look with its own background, font, corners and button style. */
 export const THEMES: readonly (Template & { id: TemplateId })[] = TEMPLATE_BASE;
+/** Templates the picker shows before "More templates". */
+export const THEMES_SHOWN = 10;
 const TEMPLATE_IDS = TEMPLATE_BASE.map((t) => t.id) as [TemplateId, ...TemplateId[]];
 
-/** Design → Background › Solid: 3 rows of 8 — light and pastel, neutral and earth, deep and dark. */
+/** Design → Background › Solid: rows of 8 — light and pastel, deep and dark, then (after "More colors") bright, neutral and earth. */
 export const BACKGROUND_SOLIDS = [
   "#ffffff", "#f6f3ee", "#fdf0e6", "#fbe6e4", "#f2e9f6", "#e6edf8", "#e4f1ea", "#fbf3d6",
-  "#e8e3db", "#d9cfc1", "#c9b79f", "#b7a48f", "#a9b49c", "#8f9c8a", "#c4876a", "#8b6e5a",
   "#1c1c1e", "#2c2e33", "#1f2a44", "#22392f", "#3d2b4a", "#5a2a2d", "#4a3428", "#123c40",
+  "#ff8a6b", "#ffb547", "#f5e663", "#7ed6a5", "#5cc8ff", "#8c9bff", "#c49bff", "#ff9cbc",
+  "#e8e3db", "#d9cfc1", "#c9b79f", "#b7a48f", "#a9b49c", "#8f9c8a", "#c4876a", "#8b6e5a",
 ] as const;
-/** Design → Background › Gradient: soft, low-saturation pairs. */
+/** Solid swatches shown before "More colors". */
+export const SOLIDS_SHOWN = 16;
+/** Design → Background › Gradient: rows of 8, each soft, bright and dark pairs. */
 export const BACKGROUND_GRADIENTS = [
   "linear-gradient(160deg, #f7e1d3 0%, #e9b7c0 100%)",
   "linear-gradient(180deg, #efecf7 0%, #d9d2ec 100%)",
   "linear-gradient(160deg, #e3edf5 0%, #bccfe3 100%)",
   "linear-gradient(160deg, #e8eddf 0%, #bfcdb0 100%)",
-  "linear-gradient(160deg, #f6ead6 0%, #e6c29e 100%)",
-  "linear-gradient(160deg, #f3dfe6 0%, #c9d0ea 100%)",
+  "linear-gradient(160deg, #ffd6a5 0%, #ff9fb5 100%)",
+  "linear-gradient(160deg, #a8c8fd 0%, #c8ecfb 100%)",
   "linear-gradient(180deg, #2b3047 0%, #171a26 100%)",
   "linear-gradient(160deg, #3b3734 0%, #1b1918 100%)",
+  "linear-gradient(160deg, #f6ead6 0%, #e6c29e 100%)",
+  "linear-gradient(160deg, #f3dfe6 0%, #c9d0ea 100%)",
+  "linear-gradient(160deg, #dcfc8a 0%, #9fe8aa 100%)",
+  "linear-gradient(160deg, #fbc8ec 0%, #aec6f0 100%)",
+  "linear-gradient(160deg, #fde3a0 0%, #d6fbff 100%)",
+  "linear-gradient(180deg, #0f2027 0%, #2c5364 100%)",
+  "linear-gradient(160deg, #42275a 0%, #734b6d 100%)",
+  "linear-gradient(180deg, #232526 0%, #414345 100%)",
 ] as const;
+/** Gradient swatches shown before "More gradients". */
+export const GRADIENTS_SHOWN = 8;
 
 const hexColor = z
   .string()

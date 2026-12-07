@@ -227,8 +227,9 @@ describe("themes", () => {
   });
 
   it("every solid and gradient swatch keeps the page text readable", () => {
-    expect(BACKGROUND_SOLIDS).toHaveLength(24);
-    expect(new Set(BACKGROUND_SOLIDS).size).toBe(24);
+    expect(BACKGROUND_SOLIDS).toHaveLength(32);
+    expect(new Set(BACKGROUND_SOLIDS).size).toBe(32);
+    expect(new Set(BACKGROUND_GRADIENTS).size).toBe(16);
     for (const background of [...BACKGROUND_SOLIDS, ...BACKGROUND_GRADIENTS]) {
       const t = resolveTheme({ ...DEFAULT_THEME, background });
       for (const stop of background.match(/#[0-9a-f]{6}/gi) ?? []) expect(contrastRatio(t.text, stop), background).toBeGreaterThanOrEqual(4.5);
@@ -271,7 +272,7 @@ describe("themes", () => {
   });
 
   it("every template has readable text and buttons", () => {
-    expect(THEMES.map((t) => t.id)).toEqual(["minimal", "noir", "linen", "sage", "blush", "cobalt", "clay", "dusk", "photo", "cover"]);
+    expect(THEMES.map((t) => t.id)).toEqual(["minimal", "paper", "noir", "linen", "mint", "sage", "blush", "peach", "lemon", "cobalt", "clay", "mocha", "dusk", "lime", "photo", "grove", "alpine", "night", "cover", "portrait"]);
     for (const { id } of THEMES) {
       const t = resolveTheme(lookTheme(id));
       expect(contrastRatio(t.text, t.baseColor), id).toBeGreaterThanOrEqual(4.5);
@@ -322,7 +323,7 @@ describe("page_fonts migration", () => {
       "linear-gradient(180deg, #0b1020 0%, #151b33 100%)",
       "linear-gradient(160deg, #434343 0%, #000000 100%)",
     ]);
-    expect(Object.values(map)).toEqual([...BACKGROUND_GRADIENTS]);
+    for (const to of Object.values(map)) expect(BACKGROUND_GRADIENTS).toContain(to);
   });
 
   it("rewrites live and draft themes", () => {
