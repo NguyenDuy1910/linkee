@@ -51,6 +51,8 @@ export async function fetchRecentPosts(account: SocialAccount): Promise<MediaCom
 interface DmConvo {
   personUsername: string;
   socialAccount: { username: string | null };
+  /** The comment the creator clicked Reply on (null: the thread's default). */
+  replyTargetId: string | null;
   comments: { id: string; igCommentId: string; authorUsername: string | null; text: string; commentedAt: Date }[];
   directMessages: { direction: "IN" | "OUT"; sentAt: Date; replyToCommentId: string | null }[];
 }
@@ -161,7 +163,7 @@ export async function sendReply(opts: {
           }),
           db.conversation.update({
             where: { id: comment.conversationId },
-            data: { status: "REPLIED", unread: false, draft: null, draftFromAi: false },
+            data: { status: "REPLIED", unread: false, draft: null, draftFromAi: false, replyTargetId: null },
           }),
         ]
       : []),
@@ -208,6 +210,8 @@ export async function sendDm(opts: {
           messages: c.directMessages.map((m) => ({ direction: m.direction, at: m.sentAt, replyToCommentId: m.replyToCommentId })),
         },
         c.socialAccount.username,
+        new Date(),
+        c.replyTargetId,
       ).dm;
     }
     const answered = c.directMessages.some((m) => m.direction === "OUT" && m.replyToCommentId === opts.commentId);
@@ -263,7 +267,7 @@ export async function sendDm(opts: {
       }),
       db.conversation.update({
         where: { id: convo.id },
-        data: { dmRecipientId: sent.recipientId, status: "SENT_DM", unread: false, draft: null, draftFromAi: false },
+        data: { dmRecipientId: sent.recipientId, status: "SENT_DM", unread: false, draft: null, draftFromAi: false, replyTargetId: null },
       }),
     ]);
     return { ok: true };

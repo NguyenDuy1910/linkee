@@ -7,13 +7,16 @@ import {
   DEFAULT_THEME,
   FONTS,
   FONTS_SHOWN,
+  NEW_PAGE_THEME,
   THEMES,
+  THEMES_SHOWN,
   backgroundKind,
   bioPageInputSchema,
   checkLinkUrl,
   contrastRatio,
   displayUrl,
   isSafeLinkUrl,
+  isTemplateLook,
   lookTheme,
   normalizeUrl,
   parseStoredSocialLinks,
@@ -272,7 +275,10 @@ describe("themes", () => {
   });
 
   it("every template has readable text and buttons", () => {
-    expect(THEMES.map((t) => t.id)).toEqual(["minimal", "paper", "noir", "linen", "mint", "sage", "blush", "peach", "lemon", "cobalt", "clay", "mocha", "dusk", "lime", "photo", "grove", "alpine", "night", "cover", "portrait"]);
+    expect(THEMES).toHaveLength(20);
+    // The picker shows these first (feedback v3); a new page starts on the first.
+    expect(THEMES.slice(0, THEMES_SHOWN).map((t) => t.id)).toEqual(["cover", "portrait", "photo", "alpine", "night", "dusk"]);
+    expect(NEW_PAGE_THEME.preset).toBe("cover");
     for (const { id } of THEMES) {
       const t = resolveTheme(lookTheme(id));
       expect(contrastRatio(t.text, t.baseColor), id).toBeGreaterThanOrEqual(4.5);
@@ -281,6 +287,13 @@ describe("themes", () => {
       const under = t.button.background.startsWith("#") ? t.button.background : t.baseColor;
       expect(contrastRatio(t.button.color, under), id).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it("knows when a page is exactly its template's look (re-picking it then has nothing to reset)", () => {
+    expect(isTemplateLook(lookTheme("night"))).toBe(true);
+    expect(isTemplateLook({ ...lookTheme("night"), font: "inter" })).toBe(false);
+    expect(isTemplateLook({ ...lookTheme("night"), background: "#ffffff" })).toBe(false);
+    expect(isTemplateLook({ ...lookTheme("night"), accent: "#d63f7a" })).toBe(false);
   });
 });
 

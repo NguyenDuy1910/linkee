@@ -20,10 +20,6 @@
 /* Bio page — shared by the public page and every phone preview. One set of sizes (a 375px phone), so
    the canvas, the previews and the public page wrap text identically; only the top padding differs. */
 .lk-bio { position: relative; min-height: 100%; display: flex; flex-direction: column; align-items: center; color: var(--bio-text); background: var(--bio-bg); background-attachment: local; font-family: var(--bio-font); font-synthesis-weight: none; transition: background 300ms, color 300ms; -webkit-font-smoothing: antialiased; }
-/* The profile photo, blurred, fills the top ~third of the page and fades into the theme background. */
-.lk-bio__backdrop { position: absolute; inset: 0 0 auto; height: 270px; overflow: hidden; pointer-events: none; -webkit-mask-image: linear-gradient(to bottom, #000 35%, transparent); mask-image: linear-gradient(to bottom, #000 35%, transparent); }
-.lk-bio__backdrop::before { content: ""; position: absolute; inset: -48px; background: var(--bio-photo) center / cover no-repeat; filter: blur(32px) saturate(1.25); opacity: 0.55; }
-.lk-bio--page .lk-bio__backdrop { height: clamp(280px, 34vh, 420px); }
 .lk-bio__inner { position: relative; z-index: 1; width: 100%; max-width: 480px; display: flex; flex-direction: column; align-items: center; padding: 72px 24px 32px; flex: 1; box-sizing: border-box; }
 .lk-bio--page .lk-bio__inner { padding-top: 80px; }
 .lk-bio--phone .lk-bio__inner { padding: 64px 24px 48px; }
@@ -65,9 +61,9 @@ button.lk-bio__share { cursor: pointer; }
 .lk-bio__stat-value { max-width: 100%; font-size: calc(17px * var(--bio-font-scale, 1)); line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; word-break: break-word; text-wrap: balance; }
 .lk-bio__stat-label { max-width: 100%; font-size: 12px; line-height: 1.3; color: var(--bio-muted); word-break: break-word; text-wrap: balance; }
 .lk-bio__stats + .lk-bio__text { margin-top: 14px; }
-/* Links | Offers: a segmented switch, the selected side filled with the text colour. */
-.lk-bio__switch { width: 100%; margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; box-sizing: border-box; border-radius: min(var(--bio-radius), 24px); background: color-mix(in srgb, var(--bio-text) 8%, transparent); font-family: inherit; }
-.lk-bio__switch-opt { height: 38px; padding: 0; border: 0; border-radius: min(var(--bio-radius), 20px); display: grid; place-items: center; background: transparent; color: var(--bio-text); font: inherit; font-size: calc(14px * var(--bio-font-scale, 1)); font-weight: 600; opacity: 0.72; cursor: pointer; transition: background-color 180ms, color 180ms, opacity 150ms; }
+/* Links | Services | Offers: a segmented switch (2-3 equal parts), the selected side filled with the text colour. */
+.lk-bio__switch { width: 100%; margin-top: 24px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; box-sizing: border-box; border-radius: min(var(--bio-radius), 24px); background: color-mix(in srgb, var(--bio-text) 8%, transparent); font-family: inherit; }
+.lk-bio__switch-opt { min-width: 0; height: 38px; padding: 0 6px; border: 0; border-radius: min(var(--bio-radius), 20px); display: grid; place-items: center; background: transparent; color: var(--bio-text); font: inherit; font-size: calc(14px * var(--bio-font-scale, 1)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.72; cursor: pointer; transition: background-color 180ms, color 180ms, opacity 150ms; }
 .lk-bio__switch-opt:hover { opacity: 1; }
 .lk-bio__switch-opt[aria-selected="true"] { opacity: 1; background: var(--bio-text); color: var(--bio-base); box-shadow: 0 1px 2px rgba(0,0,0,0.08), 0 4px 10px -6px rgba(0,0,0,0.3); }
 .lk-bio__switch-opt:focus-visible { outline: 2px solid var(--bio-text); outline-offset: 2px; }
@@ -80,6 +76,9 @@ button.lk-bio__share { cursor: pointer; }
 .lk-bio__offer-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 .lk-bio__offer-title { max-width: 100%; font-size: calc(15px * var(--bio-font-scale, 1)); line-height: 1.3; font-weight: 650; letter-spacing: -0.01em; word-break: break-word; }
 .lk-bio__offer-desc { max-width: 100%; font-size: 13px; line-height: 1.45; color: var(--bio-muted); white-space: pre-line; word-break: break-word; }
+/* Services reuse the offer card: price under the title, description cut at 2 lines. */
+.lk-bio__service-price { font-size: 13px; line-height: 18px; font-weight: 600; }
+.lk-bio__service-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .lk-bio__offer-ends { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--bio-muted); }
 .lk-bio__offer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .lk-bio__code { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; height: 34px; padding: 0 10px 0 12px; box-sizing: border-box; border: 1.5px dashed color-mix(in srgb, var(--bio-text) 42%, transparent); border-radius: min(var(--bio-radius), 10px); background: transparent; color: var(--bio-text); font-family: var(--font-page-space-mono), ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer; transition: background-color 150ms, border-color 150ms; }
@@ -241,6 +240,7 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-bio__oed-desc { resize: none; overflow: hidden; field-sizing: content; min-height: 0; font-size: 13px; line-height: 1.45; }
 .lk-bio__oed-code { height: 38px; font-family: var(--font-page-space-mono), ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0.04em; }
 .lk-bio__oed-code::placeholder { font-family: var(--bio-font); font-weight: 400; letter-spacing: 0; }
+.lk-bio__sed-price { height: 38px; font-size: 13px; font-weight: 600; }
 .lk-bio__oed-day { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 4px 0 12px; border-radius: 12px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 13px; }
 .lk-bio__oed-day > label { flex-shrink: 0; opacity: 0.75; }
 .lk-bio__oed-day input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: right; color-scheme: var(--bio-scheme, light); outline: 1.5px solid transparent; }
@@ -257,6 +257,8 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 .lk-look__thumb { display: block; padding: 3px; border-radius: 19px; box-shadow: 0 0 0 2px transparent; transition: box-shadow 150ms, transform 220ms cubic-bezier(0.22, 1, 0.36, 1); }
 .lk-look__opt--template:hover .lk-look__thumb { transform: translateY(-2px); }
 .lk-look__opt--template[aria-checked="true"] .lk-look__thumb { box-shadow: 0 0 0 2px var(--accent); }
+/* Focus draws on the thumbnail only (the global ring would circle the label too: two rings). */
+.lk-look__opt--template:focus-visible { box-shadow: none; }
 .lk-look__opt--template:focus-visible .lk-look__thumb { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus, var(--accent)); }
 /* Font, Corners, Button style: bordered cards. Fonts: 4 across (2 on phones). Long lists (Template,
    Font) put "More …" under the first options. */
@@ -275,9 +277,12 @@ button.lk-bio__offer:focus-visible { outline: 2px solid var(--bio-text); }
 /* Corners and Button style draw at the same height, so the two rows line up. */
 .lk-look__corner { width: 100%; height: 34px; display: grid; place-items: center; }
 .lk-look__corner i { width: 84%; max-width: 80px; height: 20px; box-sizing: border-box; border: 1.5px solid var(--foreground); background: var(--default); }
-.lk-look__tile { width: 100%; height: 34px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; background-size: cover; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.06); }
-.lk-look__btn { width: 66%; max-width: 72px; height: 20px; box-sizing: border-box; border: 1.5px solid transparent; display: grid; place-items: center; }
-.lk-look__btn i { width: 46%; height: 3px; border-radius: 2px; background: currentColor; opacity: 0.85; }
+.lk-look__tile { width: 100%; height: 34px; border-radius: 8px; display: grid; place-items: center; overflow: hidden; }
+.lk-look__tile--soft { background: url("/templates/photo.jpg") center 40% / cover no-repeat; }
+.lk-look__btn { width: 66%; max-width: 72px; height: 20px; box-sizing: border-box; border: 1.5px solid transparent; }
+.lk-look__btn--solid { background: var(--foreground); }
+.lk-look__btn--outline { border-color: var(--foreground); }
+.lk-look__btn--soft { background: rgba(255, 255, 255, 0.32); border-color: rgba(255, 255, 255, 0.5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 @media (max-width: 767px) {
   .lk-look--templates { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content; justify-content: start; overflow-x: auto; scroll-snap-type: x proximity; margin: 0 -16px; padding: 4px 16px 8px; scrollbar-width: none; }
   .lk-look--templates::-webkit-scrollbar { display: none; }

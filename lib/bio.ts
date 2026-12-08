@@ -287,6 +287,14 @@ export interface Template {
 }
 
 const TEMPLATE_BASE = [
+  { id: "cover", label: "Cover", background: "#1c1917", baseColor: "#1c1917", text: "#fafaf9", muted: "#d6d3d1", accent: "#ffffff", accentText: "#1c1917", font: "fraunces", shape: "rounded", fill: "solid", layout: "cover" },
+  { id: "portrait", label: "Portrait", background: "#f4efe8", baseColor: "#f4efe8", text: "#231e1a", muted: "#5d544c", accent: "#231e1a", accentText: "#f4efe8", font: "instrument-serif", shape: "pill", fill: "solid", layout: "cover" },
+  { id: "photo", label: "Photo", background: "#bfb0a9", image: "/templates/photo.jpg", baseColor: "#bfb0a9", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "manrope", shape: "pill", fill: "soft" },
+  { id: "alpine", label: "Alpine", background: "#6e6e83", image: "/templates/alpine.jpg", baseColor: "#6e6e83", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "be-vietnam-pro", shape: "pill", fill: "solid" },
+  { id: "night", label: "Night", background: "#3c4868", image: "/templates/night.jpg", baseColor: "#3c4868", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "montserrat", shape: "pill", fill: "outline" },
+  { id: "dusk", label: "Dusk", background: "linear-gradient(180deg, #4a4068 0%, #1f2a44 100%)", baseColor: "#3a3758", text: "#f3f0fa", muted: "#cdc7de", accent: "#f3f0fa", accentText: "#2a2440", btnBorder: "rgba(243, 240, 250, 0.45)", font: "plus-jakarta-sans", shape: "pill", fill: "outline" },
+  { id: "lime", label: "Lime", background: "#0d0d0d", baseColor: "#0d0d0d", text: "#f5f5f5", muted: "#b5b5b5", accent: "#d4f871", accentText: "#0d0d0d", font: "unbounded", shape: "slight", fill: "solid" },
+  { id: "grove", label: "Grove", background: "#635b3e", image: "/templates/grove.jpg", baseColor: "#635b3e", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "lora", shape: "rounded", fill: "soft" },
   { id: "minimal", label: "Minimal", background: "#ffffff", baseColor: "#ffffff", text: "#18181b", muted: "#52525b", accent: "#18181b", accentText: "#ffffff", font: "inter", shape: "rounded", fill: "solid" },
   { id: "paper", label: "Paper", background: "#faf8f4", baseColor: "#faf8f4", text: "#1a1a1a", muted: "#5c5750", accent: "#1a1a1a", accentText: "#faf8f4", font: "dm-serif-display", shape: "square", fill: "outline" },
   { id: "noir", label: "Noir", background: "#141414", baseColor: "#141414", text: "#f5f5f4", muted: "#a8a29e", accent: "#f5f5f4", accentText: "#141414", btnBorder: "rgba(245, 245, 244, 0.4)", font: "manrope", shape: "pill", fill: "outline" },
@@ -299,22 +307,14 @@ const TEMPLATE_BASE = [
   { id: "cobalt", label: "Cobalt", background: "#1e3a8a", baseColor: "#1e3a8a", text: "#ffffff", muted: "#c9d3f5", accent: "#ffffff", accentText: "#1e3a8a", font: "space-grotesk", shape: "rounded", fill: "solid" },
   { id: "clay", label: "Clay", background: "#8f4a30", baseColor: "#8f4a30", text: "#fff8f1", muted: "#f6e4d8", accent: "#f6ebdd", accentText: "#5a2c1a", font: "syne", shape: "rounded", fill: "solid" },
   { id: "mocha", label: "Mocha", background: "#2b211c", baseColor: "#2b211c", text: "#f4ebe1", muted: "#cdbfb1", accent: "#f4ebe1", accentText: "#2b211c", font: "fraunces", shape: "curved", fill: "soft" },
-  { id: "dusk", label: "Dusk", background: "linear-gradient(180deg, #4a4068 0%, #1f2a44 100%)", baseColor: "#3a3758", text: "#f3f0fa", muted: "#cdc7de", accent: "#f3f0fa", accentText: "#2a2440", btnBorder: "rgba(243, 240, 250, 0.45)", font: "plus-jakarta-sans", shape: "pill", fill: "outline" },
-  { id: "lime", label: "Lime", background: "#0d0d0d", baseColor: "#0d0d0d", text: "#f5f5f5", muted: "#b5b5b5", accent: "#d4f871", accentText: "#0d0d0d", font: "unbounded", shape: "slight", fill: "solid" },
-  { id: "photo", label: "Photo", background: "#bfb0a9", image: "/templates/photo.jpg", baseColor: "#bfb0a9", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "manrope", shape: "pill", fill: "soft" },
-  { id: "grove", label: "Grove", background: "#635b3e", image: "/templates/grove.jpg", baseColor: "#635b3e", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "lora", shape: "rounded", fill: "soft" },
-  { id: "alpine", label: "Alpine", background: "#6e6e83", image: "/templates/alpine.jpg", baseColor: "#6e6e83", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "be-vietnam-pro", shape: "pill", fill: "solid" },
-  { id: "night", label: "Night", background: "#3c4868", image: "/templates/night.jpg", baseColor: "#3c4868", text: "#ffffff", muted: "#ffffff", accent: "#ffffff", accentText: "#1c1917", font: "montserrat", shape: "pill", fill: "outline" },
-  { id: "cover", label: "Cover", background: "#1c1917", baseColor: "#1c1917", text: "#fafaf9", muted: "#d6d3d1", accent: "#ffffff", accentText: "#1c1917", font: "fraunces", shape: "rounded", fill: "solid", layout: "cover" },
-  { id: "portrait", label: "Portrait", background: "#f4efe8", baseColor: "#f4efe8", text: "#231e1a", muted: "#5d544c", accent: "#231e1a", accentText: "#f4efe8", font: "instrument-serif", shape: "pill", fill: "solid", layout: "cover" },
 ] as const satisfies readonly Template[];
 
 export type TemplateId = (typeof TEMPLATE_BASE)[number]["id"];
 
 /** Templates (Design → Template): each a complete look with its own background, font, corners and button style. */
 export const THEMES: readonly (Template & { id: TemplateId })[] = TEMPLATE_BASE;
-/** Templates the picker shows before "More templates". */
-export const THEMES_SHOWN = 10;
+/** Templates the picker shows before "More templates": the first 6 (Cover … Dusk). */
+export const THEMES_SHOWN = 6;
 const TEMPLATE_IDS = TEMPLATE_BASE.map((t) => t.id) as [TemplateId, ...TemplateId[]];
 
 /** Design → Background › Solid: rows of 8 — light and pastel, deep and dark, then (after "More colors") bright, neutral and earth. */
@@ -385,17 +385,28 @@ export function backgroundKind(background: Theme["background"]): "solid" | "grad
   return background.startsWith("linear-gradient") ? "gradient" : "solid";
 }
 
+/** Unknown or removed template ids fall back to Minimal. */
+const FALLBACK_TEMPLATE = THEMES.find((t) => t.id === "minimal")!;
+
 export function getTemplate(id: string): Template {
-  return THEMES.find((t) => t.id === id) ?? THEMES[0];
+  return THEMES.find((t) => t.id === id) ?? FALLBACK_TEMPLATE;
 }
 
 /** A template's complete look, as stored in page.theme (picking a template also sets its font, corners and button style). */
 export function lookTheme(id: string): Theme {
-  const t = THEMES.find((x) => x.id === id) ?? THEMES[0];
+  const t = THEMES.find((x) => x.id === id) ?? FALLBACK_TEMPLATE;
   return { preset: t.id, font: t.font, buttonShape: t.shape, buttonFill: t.fill };
 }
 
+/** Whether the theme is exactly its template's own look (no font, corners, button, color or background changes). */
+export function isTemplateLook(theme: Theme): boolean {
+  const t = lookTheme(theme.preset);
+  return theme.font === t.font && theme.buttonShape === t.buttonShape && theme.buttonFill === t.buttonFill && theme.background === undefined && theme.text === undefined && theme.accent === undefined;
+}
+
 export const DEFAULT_THEME: Theme = lookTheme("minimal");
+/** A new page starts on the first template. */
+export const NEW_PAGE_THEME: Theme = lookTheme(THEMES[0].id);
 
 /** Stored JSON → valid theme (falls back to defaults where invalid). */
 export function parseStoredTheme(value: unknown): Theme {
@@ -620,6 +631,28 @@ export function isOfferExpired(offer: { expiresAt: string | null }, now: Date = 
 /** The offers visitors see: shown on page, titled, not past their end day. */
 export function shownOffers<T extends { title: string; visible: boolean; expiresAt: string | null }>(offers: readonly T[], now: Date = new Date()): T[] {
   return offers.filter((o) => o.visible && o.title.trim() && !isOfferExpired(o, now));
+}
+
+export const MAX_SERVICES = 20;
+export const SERVICE_TITLE_MAX = 60;
+export const SERVICE_PRICE_MAX = 20;
+export const SERVICE_DESCRIPTION_MAX = 160;
+
+export const serviceSchema = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().max(SERVICE_TITLE_MAX, `Keep service titles under ${SERVICE_TITLE_MAX} characters`),
+  price: z.string().max(SERVICE_PRICE_MAX, `Keep prices under ${SERVICE_PRICE_MAX} characters`),
+  description: z.string().max(SERVICE_DESCRIPTION_MAX, `Keep descriptions under ${SERVICE_DESCRIPTION_MAX} characters`),
+  /** "" = no "Book" button */
+  url: z.string().max(URL_MAX).refine((v) => v === "" || isSafeLinkUrl(v), "Enter a valid web address"),
+  imageUrl: z.string().max(URL_MAX).refine(isStoredImageUrl, "Use an uploaded image").nullable(),
+  visible: z.boolean(),
+});
+export const servicesSchema = z.array(serviceSchema).max(MAX_SERVICES, `You've reached ${MAX_SERVICES} services`);
+
+/** The services visitors see: shown on page and titled. */
+export function shownServices<T extends { title: string; visible: boolean }>(services: readonly T[]): T[] {
+  return services.filter((s) => s.visible && s.title.trim());
 }
 
 /** "Dec 31" (the year too when it isn't this year), read in UTC like the end rule. */

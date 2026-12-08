@@ -182,10 +182,10 @@ export async function deleteMediaAsset(asset: Pick<MediaAsset, "id" | "storageKe
 
 /**
  * Job handler: removes uploads older than 24 hours that nothing references — not a post
- * (PostMedia), not a live bio avatar (BioPage.avatarMediaId), not a live offer image
- * (BioOffer.imageMediaId / imageUrl), not a background image of a live page or a draft
- * (BioPage.theme.background.image / draft.theme.background.image), and not the avatar or an offer
- * image of an unpublished My Page draft (BioPage.draft.avatarUrl / draft.offers[].imageUrl = "/media/<key>").
+ * (PostMedia), not a live bio avatar (BioPage.avatarMediaId), not a live offer or service image
+ * (BioOffer/BioService.imageMediaId / imageUrl), not a background image of a live page or a draft
+ * (BioPage.theme.background.image / draft.theme.background.image), and not the avatar or an offer/service
+ * image of an unpublished My Page draft (BioPage.draft.avatarUrl / draft.offers[].imageUrl / draft.services[].imageUrl = "/media/<key>").
  */
 export async function handleMediaCleanup(): Promise<void> {
   const orphans = await db.mediaAsset.findMany({
@@ -194,6 +194,7 @@ export async function handleMediaCleanup(): Promise<void> {
       postMedia: { none: {} },
       bioAvatars: { none: {} },
       bioOffers: { none: {} },
+      bioServices: { none: {} },
     },
     select: { id: true, storageKey: true },
     take: 500,
@@ -208,10 +209,11 @@ export async function handleMediaCleanup(): Promise<void> {
   const keepBackground = (theme: unknown) => {
     if (isObject(theme) && isObject(theme.background)) keepUrl(theme.background.image);
   };
-  const [drafts, liveOffers, liveBackgrounds] = await Promise.all([
+  const [drafts, liveOffers, liveServices, liveBackgrounds] = await Promise.all([
     db.bioPage.findMany({ where: { draft: { not: Prisma.DbNull } }, select: { draft: true } }),
     // Live offer images whose media id couldn't be linked still point at the upload by URL.
     db.bioOffer.findMany({ where: { imageUrl: { startsWith: "/media/" } }, select: { imageUrl: true } }),
+    db.bioService.findMany({ where: { imageUrl: { startsWith: "/media/" } }, select: { imageUrl: true } }),
     db.bioPage.findMany({ where: { theme: { path: ["background", "image"], string_starts_with: "/media/" } }, select: { theme: true } }),
   ]);
   for (const { draft } of drafts) {
@@ -220,8 +222,11 @@ export async function handleMediaCleanup(): Promise<void> {
     keepBackground(draft.theme);
     const offers = draft.offers;
     if (Array.isArray(offers)) for (const o of offers) if (isObject(o)) keepUrl(o.imageUrl);
+    const services = draft.services;
+    if (Array.isArray(services)) for (const s of services) if (isObject(s)) keepUrl(s.imageUrl);
   }
   for (const o of liveOffers) keepUrl(o.imageUrl);
+  for (const s of liveServices) keepUrl(s.imageUrl);
   for (const { theme } of liveBackgrounds) keepBackground(theme);
 
   let removed = 0;

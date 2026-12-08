@@ -112,6 +112,7 @@ model BioPage {
   avatar MediaAsset?   @relation("BioAvatar", fields: [avatarMediaId], references: [id], onDelete: SetNull)
   links  BioLink[]
   offers BioOffer[]
+  services BioService[]
   stats  PageDayStat[]
 }
 
@@ -200,6 +201,47 @@ model OfferDayStat {
   @@id([offerId, day])
 }
 
+/// A bookable service on the page (Links | Services | Offers switch). Live rows keep stable ids for
+/// click counting; unpublished edits live in BioPage.draft like links.
+model BioService {
+  id           String   @id @default(cuid())
+  pageId       String
+  title        String
+  /// Free text, e.g. "$80" or "From $120"; "" = none
+  price        String   @default("")
+  description  String   @default("")
+  /// Where "Book" goes; "" = no button
+  url          String   @default("")
+  /// `/media/<key>` (an upload) or an https URL; null = no image
+  imageUrl     String?
+  /// The upload behind `imageUrl` (kept so media cleanup never deletes it).
+  imageMediaId String?
+  position     Int
+  /// "Show on page"
+  isActive     Boolean  @default(true)
+  /// All-time clicks on "Book"
+  clicks       Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  page  BioPage          @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  image MediaAsset?      @relation("BioServiceImage", fields: [imageMediaId], references: [id], onDelete: SetNull)
+  stats ServiceDayStat[]
+
+  @@index([pageId, position])
+  @@index([imageMediaId])
+}
+
+model ServiceDayStat {
+  serviceId String
+  day       DateTime @db.Date
+  clicks    Int      @default(0)
+
+  service BioService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, day])
+}
+
 // ───────────────────────────── Social accounts ─────────────────────────────
 
 enum SocialProvider {
@@ -285,6 +327,8 @@ model Conversation {
   /// The reply box's words: one draft, sent with Post (public reply) or DM.
   draft             String?
   draftFromAi       Boolean       @default(false)
+  /// The comment the creator clicked Reply on; null = the thread's default target. Cleared with `draft`.
+  replyTargetId     String?
   /// Newest event; Comments lists conversations by it.
   lastActivityAt    DateTime      @default(now())
   createdAt         DateTime      @default(now())
@@ -530,6 +574,7 @@ model MediaAsset {
   postMedia  PostMedia[]
   bioAvatars BioPage[]   @relation("BioAvatar")
   bioOffers  BioOffer[]  @relation("BioOfferImage")
+  bioServices BioService[] @relation("BioServiceImage")
 
   @@index([userId, createdAt])
 }

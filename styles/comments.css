@@ -127,7 +127,9 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
 
 /* The reply box under each waiting thread, at reply depth like an Instagram reply */
 .lk-rb { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
-.lk-rb__to { padding-left: 34px; font-size: 12px; color: var(--muted); }
+.lk-c__head { display: flex; flex-direction: column; gap: 3px; }
+/* The comment the reply box answers. */
+.lk-c__head[data-answering], .lk-c__sub[data-answering] { margin: -4px -8px; padding: 4px 8px; border-radius: 10px; background: color-mix(in oklab, var(--accent) 7%, transparent); }
 .lk-rb__row { display: flex; align-items: flex-end; gap: 6px; }
 .lk-rb__row > .lk-avatar { flex: none; margin: 0 4px 7px 0; }
 .lk-rb__field { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 38px; padding: 0 12px; border: 1px solid var(--separator); border-radius: 12px; background: var(--surface); transition: border-color 120ms, box-shadow 120ms; }
@@ -186,7 +188,7 @@ a.lk-posthead__img:hover img, a.lk-posthead__img:hover video { transform: scale(
   .lk-comments { padding: 0 4px 12px; }
   .lk-c__more { padding-left: 12px; }
   .lk-rb__field textarea { font-size: 16px; } /* no zoom-on-focus on iPhone */
-  .lk-rb__foot, .lk-rb__err, .lk-rb__to { padding-left: 0; }
+  .lk-rb__foot, .lk-rb__err { padding-left: 0; }
   .lk-rb__confirm { margin-left: 0; }
   .lk-rb__row > .lk-avatar { display: none; }
   /* The field gets the full width; New draft, DM and Post sit under it on the right. */

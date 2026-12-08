@@ -10,7 +10,7 @@ export interface Demo {
 
 const demo = (
   slug: string,
-  page: Omit<PageContent, "links" | "socials" | "highlights" | "offers"> & { socials: PageContent["socials"][number]["platform"][]; links: string[]; highlights?: PageContent["highlights"] },
+  page: Omit<PageContent, "links" | "socials" | "highlights" | "services" | "offers"> & { socials: PageContent["socials"][number]["platform"][]; links: string[]; highlights?: PageContent["highlights"] },
 ): Demo => ({
   slug,
   page: {
@@ -18,6 +18,7 @@ const demo = (
     highlights: page.highlights ?? [],
     socials: page.socials.map((platform) => ({ platform, url: "x" })),
     links: page.links.map((title, i) => ({ id: `${slug}-${i}`, title, url: "", visible: true })),
+    services: [],
     offers: [],
   },
 });

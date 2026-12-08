@@ -68,7 +68,7 @@
 
 /* Design: a panel beside the page (≥1024px: a column on the right, the page stays in view on the
    left), under it on smaller screens (fixed to the bottom, the page scrolls above it). One page,
-   three tabs: Template · Background · Text & buttons. */
+   three tabs: Template · Background · Font & button. */
 .lk-design { display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; background: var(--surface); }
 .lk-design__head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 8px 8px 8px 18px; border-bottom: 1px solid var(--separator); }
 .lk-design__head h2 { flex: 1; min-width: 0; margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; }
@@ -92,7 +92,7 @@
 .lk-dsec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .lk-dsec + .lk-dsec { padding-top: 16px; border-top: 1px solid var(--separator); }
 .lk-dsec h3 { margin: 0; font-size: 13px; font-weight: 600; }
-/* Template · Background · Text & buttons: one full-width switch at the top of the panel. */
+/* Template · Background · Font & button: one full-width switch at the top of the panel. */
 .lk-design__tabs, .lk-design__tabs .tabs__list { width: 100%; }
 .lk-design__tabs .tabs__tab { flex: 1; white-space: nowrap; padding-inline: 8px; }
 @media (max-width: 479px) {
@@ -101,9 +101,8 @@
 /* Solid · Gradient · Image: a compact switch under it, so the two don't read as one control. */
 .lk-bgtabs { align-self: flex-start; }
 .lk-bgtabs .tabs__tab { font-size: 13px; }
-/* Background: "Template default" first, then the tab's swatches (rows of 8, then "More …") or the image. */
-.lk-bgpick { display: flex; align-items: flex-start; gap: 10px; }
-.lk-swatches-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* Background: the tab's swatches (rows of 8, then "More …") or the image. */
+.lk-swatches-wrap { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .lk-swatches-wrap > .lk-swatches { align-self: stretch; }
 .lk-swatches { flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 34px)); gap: 10px; }
 .lk-swatch { position: relative; flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 99px; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1); transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1); }
@@ -111,8 +110,6 @@
 .lk-swatch:hover { transform: scale(1.08); }
 .lk-swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.1), 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 .lk-swatch:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 3px; }
-.lk-swatch--default { background-size: cover !important; }
-.lk-swatch--default::after { content: ""; position: absolute; inset: 6px; border-radius: 99px; border: 1.5px dashed rgba(0,0,0,0.35); }
 /* Background › Image: one 34px row, like the swatches. The image is the selected swatch: tap it to
    change the image, × removes it. */
 .lk-bgimage { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 34px; }
@@ -138,6 +135,6 @@
 .lk-colorrow__swatch:has(input:focus-visible) { box-shadow: inset 0 0 0 1px rgba(0,0,0,0.12), 0 0 0 2px var(--surface), 0 0 0 4px var(--focus, var(--accent)); }
 .lk-colorrow .lk-rowinput { text-transform: uppercase; font-variant-numeric: tabular-nums; }
 @media (max-width: 767px) {
-  .lk-bgpick, .lk-swatches { gap: 8px; }
+  .lk-swatches { gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .lk-swatch { transition: none; } .lk-swatch:hover { transform: none; } }

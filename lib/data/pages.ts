@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
   BIO_MAX,
-  DEFAULT_THEME,
+  NEW_PAGE_THEME,
   DISPLAY_NAME_MAX,
   LINK_TITLE_MAX,
   MAX_LINKS,
@@ -15,21 +15,23 @@ import {
   parseStoredSocialLinks,
   parseStoredTheme,
   shownHighlights,
+  servicesSchema,
   shownOffers,
+  shownServices,
   socialLinksSchema,
   themeSchema,
   utcDay,
   URL_MAX,
 } from "@/lib/bio";
 import { db } from "@/lib/db";
-import { Prisma, type BioLink, type BioOffer, type BioPage } from "@/lib/generated/prisma/client";
+import { Prisma, type BioLink, type BioOffer, type BioPage, type BioService } from "@/lib/generated/prisma/client";
 import { fail, iso, ok } from "@/lib/data/access";
 import type { Page, PageContent, Result } from "@/lib/data/types";
 
 /**
  * My Page: every edit lands in the draft (`saveDraft`, debounced by the editor); Publish copies the
- * draft to the live page (BioPage fields + BioLink and BioOffer rows), Discard drops it. Visitors only
- * see live, and only the offers that are shown and not past their end day.
+ * draft to the live page (BioPage fields + BioLink, BioService and BioOffer rows), Discard drops it.
+ * Visitors only see live, and only the services/offers that are shown (offers: not past their end day).
  */
 
 const MEDIA_PREFIX = "/media/";
@@ -47,7 +49,7 @@ const contentSchema = z.object({
     .nullable(),
   theme: themeSchema,
   socials: socialLinksSchema,
-  /** Drafts saved before highlights and offers existed have neither. */
+  /** Drafts saved before highlights, services and offers existed lack them. */
   highlights: highlightsSchema.default([]),
   links: z
     .array(
@@ -59,6 +61,7 @@ const contentSchema = z.object({
       }),
     )
     .max(MAX_LINKS, `You've reached ${MAX_LINKS} links`),
+  services: servicesSchema.default([]),
   offers: offersSchema.default([]),
 });
 
@@ -70,7 +73,7 @@ function canonical(value: unknown): string {
 }
 const sameContent = (a: PageContent, b: PageContent) => canonical(a) === canonical(b);
 
-type PageWithLinks = BioPage & { links: BioLink[]; offers: BioOffer[] };
+type PageWithLinks = BioPage & { links: BioLink[]; services: BioService[]; offers: BioOffer[] };
 
 const dayOf = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const dateOf = (day: string | null) => (day ? new Date(`${day}T00:00:00Z`) : null);
@@ -84,6 +87,9 @@ function liveContent(page: PageWithLinks): PageContent {
     socials: parseStoredSocialLinks(page.socialLinks),
     highlights: parseStoredHighlights(page.highlights),
     links: [...page.links].sort((a, b) => a.position - b.position).map((l) => ({ id: l.id, title: l.title, url: l.url, visible: l.isActive })),
+    services: [...page.services]
+      .sort((a, b) => a.position - b.position)
+      .map((s) => ({ id: s.id, title: s.title, price: s.price, description: s.description, url: s.url, imageUrl: s.imageUrl, visible: s.isActive })),
     offers: [...page.offers]
       .sort((a, b) => a.position - b.position)
       .map((o) => ({ id: o.id, title: o.title, description: o.description, code: o.code, url: o.url, imageUrl: o.imageUrl, expiresAt: dayOf(o.expiresAt), visible: o.isActive })),
@@ -97,7 +103,11 @@ function storedDraft(value: unknown): PageContent | null {
   return parsed.success ? (parsed.data as PageContent) : null;
 }
 
-const withLinks = { links: { orderBy: { position: "asc" } }, offers: { orderBy: { position: "asc" } } } as const;
+const withLinks = {
+  links: { orderBy: { position: "asc" } },
+  services: { orderBy: { position: "asc" } },
+  offers: { orderBy: { position: "asc" } },
+} as const;
 
 function toPage(page: PageWithLinks): Page {
   const live = liveContent(page);
@@ -130,11 +140,17 @@ export async function getPublicPage(username: string): Promise<PublicPageResult>
   if (!page) return { status: "unclaimed" };
   if (page.user.lockedAt) return { status: "locked" };
   const live = liveContent(page);
-  return { status: page.isPublic ? "ok" : "hidden", page: { ...live, offers: shownOffers(live.offers) }, username: page.slug, userId: page.userId, isPublic: page.isPublic };
+  return {
+    status: page.isPublic ? "ok" : "hidden",
+    page: { ...live, services: shownServices(live.services), offers: shownOffers(live.offers) },
+    username: page.slug,
+    userId: page.userId,
+    isPublic: page.isPublic,
+  };
 }
 
 /**
- * Ids that can become BioLink / BioOffer ids: the client's id when it's safe, unique in the list and
+ * Ids that can become BioLink / BioService / BioOffer ids: the client's id when it's safe, unique in the list and
  * not another page's row; otherwise a fresh server id.
  */
 async function assignIds<T extends { id: string }>(items: T[], takenElsewhere: (ids: string[]) => Promise<{ id: string }[]>): Promise<T[]> {
@@ -151,6 +167,8 @@ const assignLinkIds = (pageId: string, links: PageContent["links"]) =>
   assignIds(links, (ids) => db.bioLink.findMany({ where: { id: { in: ids }, pageId: { not: pageId } }, select: { id: true } }));
 const assignOfferIds = (pageId: string, offers: PageContent["offers"]) =>
   assignIds(offers, (ids) => db.bioOffer.findMany({ where: { id: { in: ids }, pageId: { not: pageId } }, select: { id: true } }));
+const assignServiceIds = (pageId: string, services: PageContent["services"]) =>
+  assignIds(services, (ids) => db.bioService.findMany({ where: { id: { in: ids }, pageId: { not: pageId } }, select: { id: true } }));
 
 export async function saveDraft(userId: string, content: PageContent): Promise<Result<{ dirty: boolean }>> {
   const page = await db.bioPage.findUnique({ where: { userId }, include: withLinks });
@@ -164,6 +182,7 @@ export async function saveDraft(userId: string, content: PageContent): Promise<R
     ...parsed.data,
     highlights: shownHighlights(parsed.data.highlights),
     links: await assignLinkIds(page.id, parsed.data.links),
+    services: await assignServiceIds(page.id, parsed.data.services),
     offers: await assignOfferIds(page.id, parsed.data.offers),
   };
   const dirty = !sameContent(next, liveContent(page));
@@ -185,10 +204,11 @@ export async function publish(userId: string): Promise<Result<{ username: string
     return ok({ username: page.slug });
   }
   const links = await assignLinkIds(page.id, draft.links);
+  const services = await assignServiceIds(page.id, draft.services);
   const offers = await assignOfferIds(page.id, draft.offers);
   const mediaKey = (url: string | null) => (url?.startsWith(MEDIA_PREFIX) ? url.slice(MEDIA_PREFIX.length) : null);
-  const keys = [draft.avatarUrl, ...offers.map((o) => o.imageUrl)].map(mediaKey).filter((k): k is string => k !== null);
-  // Uploads behind the photo and offer images, so media cleanup keeps them.
+  const keys = [draft.avatarUrl, ...services.map((s) => s.imageUrl), ...offers.map((o) => o.imageUrl)].map(mediaKey).filter((k): k is string => k !== null);
+  // Uploads behind the photo, service and offer images, so media cleanup keeps them.
   const mediaIds = new Map(
     keys.length ? (await db.mediaAsset.findMany({ where: { storageKey: { in: keys }, userId }, select: { id: true, storageKey: true } })).map((m) => [m.storageKey, m.id]) : [],
   );
@@ -232,6 +252,20 @@ export async function publish(userId: string): Promise<Result<{ username: string
       };
       await tx.bioOffer.upsert({ where: { id: o.id }, create: { id: o.id, pageId: page.id, ...data }, update: data });
     }
+    await tx.bioService.deleteMany({ where: { pageId: page.id, id: { notIn: services.map((s) => s.id) } } });
+    for (const [position, s] of services.entries()) {
+      const data = {
+        title: s.title,
+        price: s.price,
+        description: s.description,
+        url: s.url,
+        imageUrl: s.imageUrl,
+        imageMediaId: mediaIdOf(s.imageUrl),
+        position,
+        isActive: s.visible,
+      };
+      await tx.bioService.upsert({ where: { id: s.id }, create: { id: s.id, pageId: page.id, ...data }, update: data });
+    }
   });
   return ok({ username: page.slug });
 }
@@ -256,7 +290,7 @@ export async function createPageForUser(
       userId,
       slug: username.trim().toLowerCase(),
       displayName,
-      theme: DEFAULT_THEME as unknown as Prisma.InputJsonValue,
+      theme: NEW_PAGE_THEME as unknown as Prisma.InputJsonValue,
       socialLinks: [],
       highlights: [],
     },
@@ -347,4 +381,31 @@ export async function recordOfferClick(offerId: string, count: boolean, viewerId
     ]);
   }
   return offer.url;
+}
+
+/**
+ * A visitor tapped "Book": returns where to go (null unless it's a shown service with a link on a
+ * public page) and, when `count` is set, counts the click for the service and the page today (UTC).
+ * The owner's own taps never count.
+ */
+export async function recordServiceClick(serviceId: string, count: boolean, viewerId: string | null): Promise<string | null> {
+  const service = await db.bioService.findFirst({
+    where: { id: serviceId, isActive: true, page: { isPublic: true, user: { lockedAt: null } } },
+    select: { id: true, url: true, pageId: true, page: { select: { userId: true } } },
+  });
+  if (!service || !isSafeLinkUrl(service.url)) return null;
+  if (count && service.page.userId !== viewerId) {
+    await db.$transaction([
+      db.bioService.update({ where: { id: service.id }, data: { clicks: { increment: 1 } } }),
+      db.$executeRaw`
+        INSERT INTO "ServiceDayStat" ("serviceId", "day", "clicks")
+        VALUES (${service.id}, (now() AT TIME ZONE 'UTC')::date, 1)
+        ON CONFLICT ("serviceId", "day") DO UPDATE SET "clicks" = "ServiceDayStat"."clicks" + 1`,
+      db.$executeRaw`
+        INSERT INTO "PageDayStat" ("pageId", "day", "views", "clicks")
+        VALUES (${service.pageId}, (now() AT TIME ZONE 'UTC')::date, 0, 1)
+        ON CONFLICT ("pageId", "day") DO UPDATE SET "clicks" = "PageDayStat"."clicks" + 1`,
+    ]);
+  }
+  return service.url;
 }

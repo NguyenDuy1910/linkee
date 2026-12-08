@@ -70,6 +70,8 @@ export interface ReplyPromptInput {
   mode?: "public" | "dm";
   /** Replies already written (this box's old draft, other replies on the post): write something different. */
   avoid?: string[];
+  /** The owner clicked Reply on this message: answer it even when it's addressed to someone else. */
+  picked?: boolean;
 }
 
 const who = (author: string | null) => (author ? `@${author}` : "You (the account owner)");
@@ -101,6 +103,7 @@ export function buildReplyMessages(input: ReplyPromptInput): ChatMessage[] {
     caption ? `Post caption:\n"""${caption}"""` : "Post caption: (not available)",
     lines.length > 1 ? `Thread (oldest first):\n"""\n${lines.join("\n")}\n"""` : "",
     `${dm ? "Message" : "Comment"} to answer, from ${who(input.answer.author)}:\n"""${truncate(input.answer.text, COMMENT_LIMIT)}"""`,
+    input.picked ? "The account owner chose to answer this one: write a reply unless it's spam, a scam or abuse." : "",
     avoid.length ? `Already written on this post — use different wording and a different opening:\n${avoid.map((a) => `- ${truncate(a, 160)}`).join("\n")}` : "",
     dm ? "Write the message." : "Write the reply.",
   ]
@@ -220,6 +223,8 @@ export interface ReplyContext {
   /** "dm" when the message to answer is a DM. */
   mode: "public" | "dm";
   avoid: string[];
+  /** See ReplyPromptInput.picked. */
+  picked?: boolean;
 }
 
 export type GeneratedReply = { skip: true } | { skip: false; text: string; model: string };
@@ -239,6 +244,7 @@ export async function generateReply(opts: { user: AiUser; context: ReplyContext;
     answer: c.answer,
     mode: c.mode,
     avoid: c.avoid,
+    picked: c.picked,
   });
 
   const dm = c.mode === "dm";

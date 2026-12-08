@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Plus, Xmark } from "@gravity-ui/icons";
 import { Button, Tabs } from "@heroui/react";
 import { ButtonStylePicker, CornersPicker, FontPicker, ShowMoreButton, TemplatePicker, useShowMore } from "@/components/bio/look-pickers";
@@ -43,9 +43,9 @@ function ColorRow({ id, value, onChange }: { id: string; value: string; onChange
   );
 }
 
-/** Solid or gradient swatches: the first `shown` (plus the current one), then "More …" shows them all in place. */
+/** Solid or gradient swatches: the first `shown` (plus the current one), then "More …" / "Show less". */
 function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonly string[]; shown: number; moreLabel: string; value: Theme["background"]; onPick: (v: string) => void }) {
-  const { ref, all, visible, firstExtra, showMore } = useShowMore(values, shown, values.findIndex((v) => v === value));
+  const { ref, state, visible, firstExtra, toggle } = useShowMore(values, shown, values.findIndex((v) => v === value));
   return (
     <div ref={ref} className="lk-swatches-wrap">
       <div className="lk-swatches">
@@ -62,14 +62,14 @@ function Swatches({ values, shown, moreLabel, value, onPick }: { values: readonl
           />
         ))}
       </div>
-      {all ? null : <ShowMoreButton label={moreLabel} onPress={showMore} />}
+      <ShowMoreButton label={moreLabel} state={state} onPress={toggle} />
     </div>
   );
 }
 
 /**
  * Design: a panel beside the page (under it on phones), not over it — every pick shows on the page at
- * once. One page, three tabs: Template · Background · Text & buttons (Font, Corners, Button style).
+ * once. One page, three tabs: Template · Background · Font & button (Font, Corners, Button style).
  * × or Esc closes the panel.
  */
 export function DesignPanel({
@@ -149,17 +149,10 @@ export function DesignPanel({
     notify({ title: "Image removed", action: { label: "Undo", onPress: () => setBackground(was) } });
   }
 
-  const defaultSwatch = (
-    <button
-      type="button"
-      className="lk-swatch lk-swatch--default"
-      style={{ background: resolveTheme({ ...theme, background: undefined }).background } as CSSProperties}
-      aria-label="Template default"
-      title="Template default"
-      aria-pressed={!theme.background}
-      onClick={() => setBackground(undefined)}
-    />
-  );
+  function resetTemplate(was: Theme) {
+    notify({ title: "Template reset", action: { label: "Undo", onPress: () => onTheme(was) } });
+  }
+
   const swatches = (values: readonly string[], shown: number, moreLabel: string) => (
     <Swatches key={moreLabel} values={values} shown={shown} moreLabel={moreLabel} value={theme.background} onPick={setBackground} />
   );
@@ -187,61 +180,58 @@ export function DesignPanel({
                 <Tabs.Indicator />
               </Tabs.Tab>
               <Tabs.Tab id="text">
-                Text & buttons
+                Font & button
                 <Tabs.Indicator />
               </Tabs.Tab>
             </Tabs.List>
           </Tabs.ListContainer>
         </Tabs>
-        {section === "template" ? <TemplatePicker {...picker} /> : null}
+        {section === "template" ? <TemplatePicker {...picker} onReset={resetTemplate} /> : null}
         {section === "background" ? (
-              <section className="lk-dsec" aria-label="Background">
-                <Tabs className="lk-bgtabs" selectedKey={tab} onSelectionChange={(k) => setTab(k as BackgroundTab)}>
-                  <Tabs.ListContainer>
-                    <Tabs.List aria-label="Background type">
-                      <Tabs.Tab id="solid">
-                        Solid
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="gradient">
-                        Gradient
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                      <Tabs.Tab id="image">
-                        Image
-                        <Tabs.Indicator />
-                      </Tabs.Tab>
-                    </Tabs.List>
-                  </Tabs.ListContainer>
-                </Tabs>
-                <div className="lk-bgpick">
-                  {defaultSwatch}
-                  {tab === "solid" ? swatches(BACKGROUND_SOLIDS, SOLIDS_SHOWN, "More colors") : null}
-                  {tab === "gradient" ? swatches(BACKGROUND_GRADIENTS, GRADIENTS_SHOWN, "More gradients") : null}
-                  {tab === "image" ? (
-                    <div className="lk-bgimage">
-                      {image ? (
-                        <span className="lk-bgimage__pick">
-                          <button type="button" className="lk-bgimage__thumb" aria-label="Change image" title="Change image" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
-                            {/* eslint-disable-next-line @next/next/no-img-element -- an upload served by /media */}
-                            <img src={image.image} alt="" />
-                          </button>
-                          <button type="button" className="lk-bgimage__x" aria-label="Remove image" title="Remove image" disabled={uploading} onClick={removeImage}>
-                            <Xmark className="lk-icon" aria-hidden />
-                          </button>
-                        </span>
-                      ) : (
-                        <button type="button" className="lk-bgimage__add" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
-                          <Plus className="lk-icon" aria-hidden />
-                          {uploading ? "Uploading…" : "Upload"}
-                        </button>
-                      )}
-                      <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
-                    </div>
-                  ) : null}
-                </div>
-                {tab === "solid" ? <ColorRow id="design-background-color" value={resolved.baseColor} onChange={setBackground} /> : null}
-              </section>
+          <section className="lk-dsec" aria-label="Background">
+            <Tabs className="lk-bgtabs" selectedKey={tab} onSelectionChange={(k) => setTab(k as BackgroundTab)}>
+              <Tabs.ListContainer>
+                <Tabs.List aria-label="Background type">
+                  <Tabs.Tab id="solid">
+                    Solid
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="gradient">
+                    Gradient
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="image">
+                    Image
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </Tabs>
+            {tab === "solid" ? swatches(BACKGROUND_SOLIDS, SOLIDS_SHOWN, "More colors") : null}
+            {tab === "gradient" ? swatches(BACKGROUND_GRADIENTS, GRADIENTS_SHOWN, "More gradients") : null}
+            {tab === "image" ? (
+              <div className="lk-bgimage">
+                {image ? (
+                  <span className="lk-bgimage__pick">
+                    <button type="button" className="lk-bgimage__thumb" aria-label="Change image" title="Change image" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- an upload served by /media */}
+                      <img src={image.image} alt="" />
+                    </button>
+                    <button type="button" className="lk-bgimage__x" aria-label="Remove image" title="Remove image" disabled={uploading} onClick={removeImage}>
+                      <Xmark className="lk-icon" aria-hidden />
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="lk-bgimage__add" aria-busy={uploading || undefined} disabled={uploading} onClick={() => fileRef.current?.click()}>
+                    <Plus className="lk-icon" aria-hidden />
+                    {uploading ? "Uploading…" : "Upload"}
+                  </button>
+                )}
+                <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+              </div>
+            ) : null}
+            {tab === "solid" ? <ColorRow id="design-background-color" value={resolved.baseColor} onChange={setBackground} /> : null}
+          </section>
         ) : null}
         {section === "text" ? (
           <>
