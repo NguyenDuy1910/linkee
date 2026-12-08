@@ -6,7 +6,7 @@ import { aiUser, countToday, generateReply, QuotaError } from "@/lib/ai/replies"
 import { loadReplyContext } from "@/lib/ai/thread-context";
 import { fail, instagramAccount, isPro, iso, ok } from "@/lib/data/access";
 import { applyAutomation, matchAutomation } from "@/lib/data/automations";
-import { classify, DM_MAX, needsAnswer, REPLY_MAX, threadAnswer, withMention, type ReplyMode, type ThreadFacts } from "@/lib/data/comment-rules";
+import { classify, DM_MAX, needsAnswer, REPLY_MAX, sameUser, threadAnswer, withMention, type ReplyMode, type ThreadFacts } from "@/lib/data/comment-rules";
 import { getEntitlements, isAiAvailable } from "@/lib/data/settings";
 import type { Category, Convo, ConvoEvent, Result, SentBy } from "@/lib/data/types";
 import { db } from "@/lib/db";
@@ -97,13 +97,14 @@ function toConvo(c: ConvoRow, pro: boolean, now: Date): Convo {
   // Stable sort keeps a comment ahead of a reply stamped the same instant.
   timeline.sort((a, b) => a.t - b.t);
   const draft = (text: string | null, fromAi: boolean) => (text && (pro || !fromAi) ? { text, fromAi } : null);
-  const answer = threadAnswer(threadFacts(c), c.socialAccount.username, now);
+  const answer = threadAnswer(threadFacts(c), c.socialAccount.username, now, c.replyTargetId);
   return {
     id: c.id,
     userId: c.userId,
     postId: c.postId,
     person: c.personUsername,
     answerTo: c.status === "WAITING" ? answer.answerTo : null,
+    answerCommentId: c.status === "WAITING" ? answer.commentId : null,
     dmAllowed: answer.dm !== null,
     category: c.category,
     categoryByYou: c.categoryByYou,
@@ -181,14 +182,18 @@ export async function writeAiDraft(userId: string, convoId: string): Promise<Res
   const convo = await ownedConvo(userId, convoId);
   if (!convo) return NOT_FOUND;
   if (convo.socialAccount.status !== "ACTIVE") return RECONNECT;
-  const context = await loadReplyContext(convo.id);
+  const answer = threadAnswer(threadFacts(convo), convo.socialAccount.username, new Date(), convo.replyTargetId);
+  // A clicked Reply drafts for that comment; otherwise the default (which may be the starter's DM).
+  const picked = convo.replyTargetId && answer.commentId === convo.replyTargetId ? convo.replyTargetId : undefined;
+  const context = await loadReplyContext(convo.id, { commentId: picked });
   if (!context) return NOT_FOUND;
 
   let text: string;
   try {
-    const generated = await generateReply({ user, context, purpose: "SUGGESTION" });
+    const generated = await generateReply({ user, context: { ...context, picked: Boolean(picked) }, purpose: "SUGGESTION" });
     if (generated.skip) return fail("The AI left this one for you. Write your own reply.");
-    text = generated.text.slice(0, REPLY_MAX);
+    // The box shows the @mention Post would add, so what you see is what goes out.
+    text = withMention(generated.text, answer.answerTo).slice(0, REPLY_MAX);
   } catch (err) {
     return fail(aiDraftError(err));
   }
@@ -207,6 +212,19 @@ export async function saveReplyDraft(userId: string, convoId: string, text: stri
   return updated.count ? ok(null) : NOT_FOUND;
 }
 
+/**
+ * The creator clicked Reply on a comment in the thread: the box answers it from now on (AI draft,
+ * Post, DM). Only another person's comment in this thread can be picked.
+ */
+export async function setReplyTarget(userId: string, convoId: string, commentId: string): Promise<Result<Convo>> {
+  const convo = await ownedConvo(userId, convoId);
+  if (!convo) return NOT_FOUND;
+  const comment = convo.comments.find((c) => c.id === commentId);
+  if (!comment || sameUser(comment.authorUsername, convo.socialAccount.username)) return fail("You can't reply to that comment.");
+  const fresh = await db.conversation.update({ where: { id: convo.id }, data: { replyTargetId: commentId }, include: convoInclude });
+  return ok(toConvo(fresh, await isPro(userId), new Date()));
+}
+
 // ───────────────────────────── Answering ─────────────────────────────
 
 function checkText(text: string, mode: ReplyMode): string | null {
@@ -218,9 +236,9 @@ function checkText(text: string, mode: ReplyMode): string | null {
 }
 
 /** The comment a public reply answers, and the reply text with the @mention it needs in the thread. */
-function publicReply(convo: Pick<ConvoRow, "personUsername" | "comments" | "directMessages" | "socialAccount">, text: string) {
-  const answer = threadAnswer(threadFacts(convo), convo.socialAccount.username);
-  return { commentId: answer.commentId ?? convo.comments.at(-1)?.id ?? null, text: withMention(text, answer.answerTo, convo.personUsername) };
+function publicReply(convo: Pick<ConvoRow, "personUsername" | "comments" | "directMessages" | "socialAccount" | "replyTargetId">, text: string) {
+  const answer = threadAnswer(threadFacts(convo), convo.socialAccount.username, new Date(), convo.replyTargetId);
+  return { commentId: answer.commentId ?? convo.comments.at(-1)?.id ?? null, text: withMention(text, answer.answerTo) };
 }
 
 async function send(userId: string, convoId: string, mode: ReplyMode, text: string, fromAi: boolean): Promise<Result<Convo>> {
@@ -441,6 +459,7 @@ async function ingest(account: SocialAccount, ev: IncomingComment, media: Instag
       status: "WAITING" as const,
       unread: true,
       draft: null,
+      replyTargetId: null,
       draftFromAi: false,
       lastActivityAt: at,
       aiCategory: ruled,
@@ -539,6 +558,7 @@ export async function ingestInstagramMessage(ev: InstagramMessageEvent): Promise
           status: "WAITING",
           unread: true,
           draft: null,
+          replyTargetId: null,
           draftFromAi: false,
           lastActivityAt: ev.sentAt > convo.lastActivityAt ? ev.sentAt : convo.lastActivityAt,
         },

@@ -64,6 +64,22 @@ export interface PageOffer {
   visible: boolean;
 }
 
+/** A bookable service, shown under the Links | Services | Offers switch. */
+export interface PageService {
+  id: string;
+  title: string;
+  /** Free text, e.g. "$80" or "From $120"; "" = none */
+  price: string;
+  /** "" = none */
+  description: string;
+  /** Where "Book" goes; "" = no button */
+  url: string;
+  /** `/media/<key>` (an upload) or an https URL; null = no image */
+  imageUrl: string | null;
+  /** "Show on page" */
+  visible: boolean;
+}
+
 /** Everything a visitor sees. My Page edits a draft copy; Publish copies it to `live`. */
 export interface PageContent {
   displayName: string;
@@ -74,6 +90,7 @@ export interface PageContent {
   socials: SocialLink[];
   highlights: PageHighlight[];
   links: PageLink[];
+  services: PageService[];
   offers: PageOffer[];
 }
 
@@ -183,10 +200,12 @@ export interface Convo {
   /** Who started the thread (author of the top-level comment). */
   person: string;
   /**
-   * While Waiting: whose message the reply box answers (the newest one that needs you). Equals
-   * `person` unless someone else replied in the thread; then replies start with their @mention.
+   * While Waiting: whose message the reply box answers — the comment you clicked Reply on, else the
+   * newest one that needs you. Replies start with their @mention.
    */
   answerTo: string | null;
+  /** The comment the reply box answers (highlighted in the thread); null when not Waiting. */
+  answerCommentId: string | null;
   /** False when Instagram doesn't allow a DM to `answerTo` (or `person`): no DM button. */
   dmAllowed: boolean;
   category: Category;
@@ -242,9 +261,9 @@ export interface DayStat {
 }
 
 export interface LinkStat {
-  /** The link's or offer's id */
+  /** The link's, service's or offer's id */
   linkId: string;
-  kind: "link" | "offer";
+  kind: "link" | "service" | "offer";
   title: string;
   visible: boolean;
   clicks: number;

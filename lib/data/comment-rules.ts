@@ -55,20 +55,30 @@ export function needsAnswer(c: { author: string | null; text: string }, starter:
   return !tagged.length || (!!owner && tagged.includes(handle(owner)));
 }
 
-/** The comment a reply answers: the newest one in the thread that needs the creator (null: none). */
-export function answerTarget<T extends { author: string | null; text: string; at: Date }>(comments: T[], starter: string, owner: string | null): T | null {
+/**
+ * The comment a reply answers: the newest one in the thread that needs the creator (null: none).
+ * `targetId` (the creator clicked Reply on it) wins when it's another person's comment in the thread.
+ */
+export function answerTarget<T extends { id: string; author: string | null; text: string; at: Date }>(
+  comments: T[],
+  starter: string,
+  owner: string | null,
+  targetId?: string | null,
+): T | null {
+  const picked = targetId ? comments.find((c) => c.id === targetId) : undefined;
+  if (picked && !(owner && sameUser(picked.author, owner))) return picked;
   let best: T | null = null;
   for (const c of comments) if (needsAnswer(c, starter, owner) && (!best || c.at >= best.at)) best = c;
   return best;
 }
 
 /**
- * A public reply goes under the thread's top-level comment (Instagram has one level of replies), so
- * answering someone else in the thread starts with their @mention, as the Instagram app does.
+ * Replies start with the @mention of the person answered, as the Instagram app does (a public reply
+ * goes under the thread's top-level comment). Never adds it twice.
  */
-export function withMention(text: string, answerTo: string | null, starter: string): string {
+export function withMention(text: string, answerTo: string | null): string {
   const t = text.trim();
-  if (!answerTo || handle(answerTo) === handle(starter)) return t;
+  if (!answerTo) return t;
   return mentions(t).includes(handle(answerTo)) ? t : `@${answerTo.replace(/^@/, "")} ${t}`;
 }
 
@@ -117,8 +127,13 @@ export interface ThreadFacts {
  * the comment being answered: their comments in the thread can get a Private Reply; follow-up DMs
  * (the 24-hour window) only exist with the thread starter, whose messages the thread holds.
  */
-export function threadAnswer(t: ThreadFacts, owner: string | null, now: Date = new Date()): { answerTo: string | null; commentId: string | null; dm: DmRoute } {
-  const target = answerTarget(t.comments, t.starter, owner);
+export function threadAnswer(
+  t: ThreadFacts,
+  owner: string | null,
+  now: Date = new Date(),
+  targetId?: string | null,
+): { answerTo: string | null; commentId: string | null; dm: DmRoute } {
+  const target = answerTarget(t.comments, t.starter, owner, targetId);
   const person = target?.author ?? t.starter;
   const theirs = t.comments.filter((c) => sameUser(c.author, person));
   const ids = new Set(theirs.map((c) => c.id));

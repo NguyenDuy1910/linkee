@@ -1,10 +1,10 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@heroui/react";
 import { BioPage } from "@/components/bio/bio-page";
 import { PageCard } from "@/components/bio/page-card";
-import { BUTTON_FILLS, BUTTON_SHAPES, FONTS, FONTS_SHOWN, THEMES, THEMES_SHOWN, lookTheme, resolveTheme, type Theme } from "@/lib/bio";
+import { BUTTON_FILLS, BUTTON_SHAPES, FONTS, FONTS_SHOWN, THEMES, THEMES_SHOWN, isTemplateLook, lookTheme, type Theme } from "@/lib/bio";
 import { pageFontsClass } from "@/lib/page-fonts";
 import type { PageContent, PageLink } from "@/lib/data/types";
 
@@ -89,42 +89,55 @@ const nameOf = (content: PageContent, name?: string) => (name ?? content.display
 
 /**
  * Long option lists show their first `shown` (plus the current pick when it's further down), then a
- * "More …" button shows them all in place; focus moves to the first new option.
+ * "More …" button shows them all in place (focus moves to the first new option); "Show less" folds
+ * them back (focus returns to "More …").
  */
 export function useShowMore<T>(items: readonly T[], shown: number, pickedIndex: number) {
   const ref = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState(false);
-  const all = more || items.length <= shown;
-  const visible = all ? items : pickedIndex >= shown ? [...items.slice(0, shown), items[pickedIndex]] : items.slice(0, shown);
-  const showMore = () => {
-    setMore(true);
-    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>(`[data-more-first]`)?.focus());
+  const state: "none" | "more" | "less" = items.length <= shown ? "none" : more ? "less" : "more";
+  const visible = state !== "more" ? items : pickedIndex >= shown ? [...items.slice(0, shown), items[pickedIndex]] : items.slice(0, shown);
+  const toggle = () => {
+    setMore(!more);
+    requestAnimationFrame(() => {
+      if (!more) return ref.current?.querySelector<HTMLElement>(`[data-more-first]`)?.focus();
+      ref.current?.scrollIntoView({ block: "nearest" });
+      ref.current?.querySelector<HTMLElement>(".lk-more")?.focus({ preventScroll: true });
+    });
   };
-  return { ref, all, visible, firstExtra: all ? shown : undefined, showMore };
+  return { ref, state, visible, firstExtra: state === "less" ? shown : undefined, toggle };
 }
 
-export function ShowMoreButton({ label, onPress }: { label: string; onPress: () => void }) {
+export function ShowMoreButton({ label, state, onPress }: { label: string; state: "none" | "more" | "less"; onPress: () => void }) {
+  if (state === "none") return null;
   return (
     <Button variant="ghost" size="sm" className="lk-more" onPress={onPress}>
-      {label}
+      {state === "more" ? label : "Show less"}
     </Button>
   );
 }
 
 /**
- * Template thumbnails: the creator's page (samples when it has none) in each template. Picking another
- * one also sets its font, corners and button style; picking the current one keeps your changes to it.
+ * Template thumbnails: the creator's page (samples when it has none) in each template. Picking a
+ * template sets its whole look (font, corners, button style, colors, background); picking the current
+ * one again resets your changes to it (`onReset` gets the look before, for Undo).
  */
-export function TemplatePicker({ theme, onChange, content, name }: PickerProps) {
+export function TemplatePicker({ theme, onChange, content, name, onReset }: PickerProps & { onReset?: (was: Theme) => void }) {
   const base = { ...withSamples(content), displayName: name ?? content.displayName };
-  const { ref, all, visible, firstExtra, showMore } = useShowMore(THEMES, THEMES_SHOWN, THEMES.findIndex((t) => t.id === theme.preset));
+  const { ref, state, visible, firstExtra, toggle } = useShowMore(THEMES, THEMES_SHOWN, THEMES.findIndex((t) => t.id === theme.preset));
+  const pick = (v: string) => {
+    if (v !== theme.preset) return onChange(lookTheme(v));
+    if (isTemplateLook(theme)) return;
+    onChange(lookTheme(v));
+    onReset?.(theme);
+  };
   return (
     <div ref={ref} className="lk-pick">
       <RadioGroup
         label="Template"
         className="lk-look--templates"
         value={theme.preset}
-        onPick={(v) => v !== theme.preset && onChange(lookTheme(v))}
+        onPick={pick}
         firstExtra={firstExtra}
         options={visible.map((t) => ({
           value: t.id,
@@ -140,7 +153,7 @@ export function TemplatePicker({ theme, onChange, content, name }: PickerProps) 
           ),
         }))}
       />
-      {all ? null : <ShowMoreButton label="More templates" onPress={showMore} />}
+      <ShowMoreButton label="More templates" state={state} onPress={toggle} />
     </div>
   );
 }
@@ -148,7 +161,7 @@ export function TemplatePicker({ theme, onChange, content, name }: PickerProps) 
 /** Font cards: the creator's name written in each font. The first FONTS_SHOWN, then "More fonts" shows the rest in place. */
 export function FontPicker({ theme, onChange, content, name }: PickerProps) {
   const text = nameOf(content, name);
-  const { ref, all, visible, firstExtra, showMore } = useShowMore(FONTS, FONTS_SHOWN, FONTS.findIndex((f) => f.id === theme.font));
+  const { ref, state, visible, firstExtra, toggle } = useShowMore(FONTS, FONTS_SHOWN, FONTS.findIndex((f) => f.id === theme.font));
   return (
     <div ref={ref} className="lk-pick">
       <RadioGroup
@@ -168,7 +181,7 @@ export function FontPicker({ theme, onChange, content, name }: PickerProps) {
           ),
         }))}
       />
-      {all ? null : <ShowMoreButton label="More fonts" onPress={showMore} />}
+      <ShowMoreButton label="More fonts" state={state} onPress={toggle} />
     </div>
   );
 }
@@ -195,30 +208,28 @@ export function CornersPicker({ theme, onChange }: PickerProps) {
   );
 }
 
-/** Button style: each style drawn as a real button on the page's own background and colors. */
+/**
+ * Button style: each style as a plain button in neutral colors, so the three read apart on any page —
+ * Solid filled, Outline an edge, Soft a frosted button over a photo (what it's made for).
+ */
 export function ButtonStylePicker({ theme, onChange }: PickerProps) {
+  const borderRadius = CORNER_SAMPLE[theme.buttonShape] ?? "8px";
   return (
     <RadioGroup
       label="Button style"
       className="lk-look--chips"
       value={theme.buttonFill}
       onPick={(v) => onChange({ ...theme, buttonFill: v as Theme["buttonFill"] })}
-      options={BUTTON_FILLS.map((f) => {
-        const r = resolveTheme({ ...theme, buttonFill: f.id });
-        const button: CSSProperties = { background: r.button.background, color: r.button.color, borderColor: r.button.border, borderRadius: CORNER_SAMPLE[theme.buttonShape] ?? "8px" };
-        return {
-          value: f.id,
-          label: f.label,
-          className: "lk-look__opt--chip",
-          inner: (
-            <span className="lk-look__tile" style={{ background: r.background }} aria-hidden>
-              <span className="lk-look__btn" style={button}>
-                <i />
-              </span>
-            </span>
-          ),
-        };
-      })}
+      options={BUTTON_FILLS.map((f) => ({
+        value: f.id,
+        label: f.label,
+        className: "lk-look__opt--chip",
+        inner: (
+          <span className={`lk-look__tile lk-look__tile--${f.id}`} aria-hidden>
+            <span className={`lk-look__btn lk-look__btn--${f.id}`} style={{ borderRadius }} />
+          </span>
+        ),
+      }))}
     />
   );
 }

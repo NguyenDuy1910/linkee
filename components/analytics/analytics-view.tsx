@@ -153,9 +153,9 @@ export function AnalyticsView({ summary }: { summary: AnalyticsSummary }) {
                   <th scope="row">
                     <span className="lk-toplinks__name">
                       <span className="lk-ellipsis">{l.title}</span>
-                      {l.kind === "offer" && (
+                      {l.kind !== "link" && (
                         <HeroChip size="sm" color="accent" variant="soft">
-                          Offer
+                          {l.kind === "service" ? "Service" : "Offer"}
                         </HeroChip>
                       )}
                       {!l.visible && (

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
-import { ArrowUpRightFromSquare, CircleCheck, Copy, Eye, EyeSlash, Globe, Link as LinkIcon, Palette, PaperPlane, Picture, Plus, Tag, TrashBin, Xmark } from "@gravity-ui/icons";
+import { ArrowUpRightFromSquare, Calendar, CircleCheck, Copy, Eye, EyeSlash, Globe, Link as LinkIcon, Palette, PaperPlane, Picture, Plus, Tag, TrashBin, Xmark } from "@gravity-ui/icons";
 import { Button, Chip, Description, Dropdown, Label } from "@heroui/react";
-import { BioBadge, BioFace, BioShell, HiddenMark, OfferCard } from "@/components/bio/bio-page";
+import { BioBadge, BioFace, BioShell, HiddenMark, OfferCard, ServiceCard } from "@/components/bio/bio-page";
 import { BioSwitch, type BioTab } from "@/components/bio/bio-tabs";
 import { PageCard } from "@/components/bio/page-card";
 import { SocialIcon } from "@/components/bio/social-icon";
@@ -24,10 +24,14 @@ import {
   MAX_HIGHLIGHTS,
   MAX_LINKS,
   MAX_OFFERS,
+  MAX_SERVICES,
   MAX_SOCIAL_LINKS,
   OFFER_CODE_MAX,
   OFFER_DESCRIPTION_MAX,
   OFFER_TITLE_MAX,
+  SERVICE_DESCRIPTION_MAX,
+  SERVICE_PRICE_MAX,
+  SERVICE_TITLE_MAX,
   SOCIAL_PLATFORMS,
   checkLinkUrl,
   displayUrl,
@@ -39,17 +43,18 @@ import {
   type SocialPlatform,
   type Theme,
 } from "@/lib/bio";
-import type { PageContent, PageHighlight, PageLink, PageOffer } from "@/lib/data/types";
+import type { PageContent, PageHighlight, PageLink, PageOffer, PageService } from "@/lib/data/types";
 
 /**
  * My Page — the page is the editor. The page sits in a real-ratio card (375×812, scaled to fit,
  * scrolling inside) and every part is edited where it is: name and bio typed on the page, the photo
  * opens the file picker, highlights are typed under the name, a link turns into its own inline editor,
- * “+ Add” turns into “Paste a link” (before the first offer it asks: Link or Offer), the Links | Offers
- * switch (there once the page has an offer) flips the list, an offer opens its own inline editor card,
- * the social icons open an inline list. Every edit lands in the draft (saved, debounced); Publish puts it
- * live, Discard (with Undo) drops it; the address opens the live page. Design is a panel beside the page.
- * Drag links and offers (or Alt+↑/↓) to reorder.
+ * “+ Add” turns into “Paste a link” (while Services or Offers has no tab yet it asks: Link, Service or
+ * Offer), the Links | Services | Offers switch (a tab once the page has one of those) flips the list, a
+ * service or an offer opens its own inline editor card, the social icons open an inline list. Every
+ * edit lands in the draft (saved, debounced); Publish puts it live, Discard (with Undo) drops it; the
+ * address opens the live page. Design is a panel beside the page. Drag links, services and offers (or
+ * Alt+↑/↓) to reorder.
  */
 
 type OpenEditor =
@@ -57,8 +62,12 @@ type OpenEditor =
   | { kind: "add"; value: string; error: string | null }
   /** before: the offer as it was when the editor opened; null for a new one (Esc drops it). */
   | { kind: "offer"; id: string; before: PageOffer | null; urlText: string; error: { field: "title" | "url"; message: string } | null }
+  /** before: the service as it was when the editor opened; null for a new one (Esc drops it). */
+  | { kind: "service"; id: string; before: PageService | null; urlText: string; error: { field: "title" | "url"; message: string } | null }
   | { kind: "socials" };
-type List = "links" | "offers";
+type List = "links" | "services" | "offers";
+/** The data attribute each list's items carry (focus after reorder). */
+const ITEM_ATTR: Record<List, string> = { links: "data-edit-link", services: "data-edit-service", offers: "data-edit-offer" };
 
 const SOCIAL_PLACEHOLDER: Record<SocialPlatform, string> = {
   instagram: "instagram.com/yourname",
@@ -82,6 +91,7 @@ function canonical(value: unknown): string {
 const counterText = (len: number, max: number) => (max - len <= Math.max(10, Math.round(max * 0.1)) ? `${len}/${max}` : "");
 const newLinkId = () => `l_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const newOfferId = () => `o_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const newServiceId = () => `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** The draft as the server stores it: valid social icons only, normalized; highlights with nothing typed dropped. */
 function toPayload(page: PageContent): PageContent {
@@ -139,25 +149,39 @@ export function MyPageEditor({
   const [scale, setScale] = useState(0.8);
   const [reorderStatus, setReorderStatus] = useState("");
   const [tab, setTab] = useState<BioTab>("links");
-  const [offerUploading, setOfferUploading] = useState(false);
+  const [imageUploading, setImageUploading] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const editorSlotRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const offerFileRef = useRef<HTMLInputElement>(null);
+  const imageFileRef = useRef<HTMLInputElement>(null);
   const fieldBefore = useRef<string | null>(null);
 
   const draftPayload = toPayload(page);
   const dirty = canonical(draftPayload) !== canonical(live);
   const canAdd = page.links.length < MAX_LINKS;
+  const canAddService = page.services.length < MAX_SERVICES;
   const canAddOffer = page.offers.length < MAX_OFFERS;
-  // The switch is there once the page has an offer (hidden and ended ones too, so they stay manageable).
+  // Services and Offers get a tab once the page has one (hidden and ended ones too, so they stay manageable).
+  const hasServices = page.services.length > 0;
   const hasOffers = page.offers.length > 0;
-  const shownTab: BioTab = hasOffers ? tab : "links";
+  const tabs: BioTab[] = ["links", ...(hasServices ? (["services"] as const) : []), ...(hasOffers ? (["offers"] as const) : [])];
+  const shownTab: BioTab = tabs.includes(tab) ? tab : "links";
   // Only worth saying when it blocks something; editable parts show themselves on hover/focus.
-  const note = shownTab === "offers" ? (canAddOffer ? null : `You've reached ${MAX_OFFERS} offers`) : canAdd ? null : `You've reached ${MAX_LINKS} links`;
+  const note =
+    shownTab === "offers"
+      ? canAddOffer
+        ? null
+        : `You've reached ${MAX_OFFERS} offers`
+      : shownTab === "services"
+        ? canAddService
+          ? null
+          : `You've reached ${MAX_SERVICES} services`
+        : canAdd
+          ? null
+          : `You've reached ${MAX_LINKS} links`;
 
   const $ = (sel: string) => screenRef.current?.querySelector<HTMLElement>(sel) ?? null;
   const focusSoon = (sel: string) => setTimeout(() => $(sel)?.focus({ preventScroll: true }), 0);
@@ -211,6 +235,8 @@ export function MyPageEditor({
   // ── Inline editors: one open at a time ────────────────────────────────
   const updateLink = (id: string, patch: Partial<PageLink>) => setPage({ ...pageRef.current, links: pageRef.current.links.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
   const updateOffer = (id: string, patch: Partial<PageOffer>) => setPage({ ...pageRef.current, offers: pageRef.current.offers.map((o) => (o.id === id ? { ...o, ...patch } : o)) });
+  const updateService = (id: string, patch: Partial<PageService>) =>
+    setPage({ ...pageRef.current, services: pageRef.current.services.map((s) => (s.id === id ? { ...s, ...patch } : s)) });
 
   /** Closes the open editor. keep:false (Esc) puts a link back as it was and drops a half-typed new
    *  link. Returns false when it has to stay open: a URL that isn't one. */
@@ -270,6 +296,41 @@ export function MyPageEditor({
         if (refocus) focusSoon(`[data-edit-offer="${o.id}"]`);
         return true;
       }
+      if (was.kind === "service") {
+        const s = cur.services.find((x) => x.id === was.id);
+        const blank = !!s && !s.title.trim() && !s.price.trim() && !s.description.trim() && !was.urlText.trim() && !s.imageUrl;
+        // Esc puts a service back as it was; a new service goes away only while it's still blank.
+        if (!s || (!keep && was.before) || (blank && !was.before)) {
+          if (s && was.before) updateService(s.id, was.before);
+          else if (s) {
+            const services = cur.services.filter((x) => x.id !== s.id);
+            setPage({ ...cur, services });
+            // Dropping the only service takes its tab away: back to Links.
+            if (!services.length) setTab("links");
+          }
+          setOpen(null);
+          if (refocus) focusSoon(s && was.before ? `[data-edit-service="${s.id}"]` : pageRef.current.services.length ? '[data-edit="add-service"]' : '[data-edit="add"]');
+          return true;
+        }
+        if (!s.title.trim()) {
+          setOpen({ ...was, error: { field: "title", message: "Add a title" } });
+          return false;
+        }
+        let url = "";
+        if (was.urlText.trim()) {
+          const checked = checkLinkUrl(was.urlText);
+          if ("error" in checked) {
+            setOpen({ ...was, error: { field: "url", message: checked.error } });
+            return false;
+          }
+          url = checked.url;
+        }
+        updateService(s.id, { url, title: s.title.trim(), price: s.price.trim() });
+        setOpen(null);
+        if (!was.before) setFlash(s.id);
+        if (refocus) focusSoon(`[data-edit-service="${s.id}"]`);
+        return true;
+      }
       if (was.kind === "add") {
         const v = was.value.trim();
         if (!keep || !v) {
@@ -312,7 +373,19 @@ export function MyPageEditor({
   );
   const errorField = () => {
     const o = openRef.current;
-    return $(o?.kind === "link" ? "#le-url" : o?.kind === "offer" ? (o.error?.field === "title" ? "#oe-title" : "#oe-url") : "#add-url");
+    return $(
+      o?.kind === "link"
+        ? "#le-url"
+        : o?.kind === "offer"
+          ? o.error?.field === "title"
+            ? "#oe-title"
+            : "#oe-url"
+          : o?.kind === "service"
+            ? o.error?.field === "title"
+              ? "#se-title"
+              : "#se-url"
+            : "#add-url",
+    );
   };
 
   function openEditor(next: OpenEditor, focusSel: string) {
@@ -382,7 +455,7 @@ export function MyPageEditor({
     return () => visualViewport?.removeEventListener("resize", center);
   }, []);
 
-  // ── Photo and offer images ────────────────────────────────────────────
+  // ── Photo, service and offer images ───────────────────────────────────
   /** Picked file → resized upload → its `/media/<key>` URL (null after telling why it didn't work). */
   async function uploadImage(file: File | undefined, what: "photo" | "image"): Promise<string | null> {
     if (!file) return null;
@@ -410,12 +483,14 @@ export function MyPageEditor({
     setPage({ ...pageRef.current, avatarUrl: url });
     focusSoon('[data-edit="photo"]');
   }
-  async function onOfferImagePicked(id: string, file: File | undefined) {
+  async function onCardImagePicked(list: "services" | "offers", id: string, file: File | undefined) {
     if (!file) return;
-    setOfferUploading(true);
+    setImageUploading(true);
     const url = await uploadImage(file, "image");
-    setOfferUploading(false);
-    if (url) updateOffer(id, { imageUrl: url });
+    setImageUploading(false);
+    if (!url) return;
+    if (list === "services") updateService(id, { imageUrl: url });
+    else updateOffer(id, { imageUrl: url });
   }
   function removePhoto() {
     const was = pageRef.current.avatarUrl;
@@ -493,6 +568,50 @@ export function MyPageEditor({
       },
     });
   }
+  // ── Services ──────────────────────────────────────────────────────────
+  function addService() {
+    if (openRef.current && !closeEditor()) {
+      errorField()?.focus();
+      return;
+    }
+    if (pageRef.current.services.length >= MAX_SERVICES) return;
+    const service: PageService = { id: newServiceId(), title: "", price: "", description: "", url: "", imageUrl: null, visible: true };
+    // The first service (from the "+ Add" menu) brings its tab, selected.
+    flushSync(() => {
+      setPage({ ...pageRef.current, services: [...pageRef.current.services, service] });
+      setTab("services");
+    });
+    openEditor({ kind: "service", id: service.id, before: null, urlText: "", error: null }, "#se-title");
+    $("[data-service-editor]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  function removeService(id: string) {
+    const cur = pageRef.current;
+    const i = cur.services.findIndex((s) => s.id === id);
+    if (i < 0) return;
+    const ed = openRef.current;
+    const editing = ed?.kind === "service" && ed.id === id;
+    // Deleting from its editor: Undo brings the service back as it was before the editor opened (a new one stays gone).
+    const gone = editing ? ed.before : cur.services[i];
+    if (editing) setOpen(null);
+    const services = cur.services.filter((s) => s.id !== id);
+    setPage({ ...cur, services });
+    const next = services[i] ?? services[i - 1];
+    // Deleting the last service takes its tab away: back to Links.
+    if (!next) setTab("links");
+    focusSoon(next ? `[data-edit-service="${next.id}"]` : '[data-edit="add"]');
+    if (!gone) return;
+    notify({
+      title: `“${gone.title.trim() || "Service"}” removed`,
+      action: {
+        label: "Undo",
+        onPress: () => {
+          const now = pageRef.current.services.slice();
+          now.splice(Math.min(i, now.length), 0, gone);
+          setPage({ ...pageRef.current, services: now });
+        },
+      },
+    });
+  }
   function switchTab(next: BioTab) {
     if (next === tab) return;
     if (openRef.current && !closeEditor()) {
@@ -540,13 +659,15 @@ export function MyPageEditor({
     }
   }
 
-  // ── Reorder (links and offers) ────────────────────────────────────────
+  // ── Reorder (links, services and offers) ──────────────────────────────
   /** Applies a new order to one list. */
   const reorderList = (list: List, order: <T extends { id: string }>(items: T[]) => T[]) => {
     const cur = pageRef.current;
-    setPage(list === "links" ? { ...cur, links: order(cur.links) } : { ...cur, offers: order(cur.offers) });
+    setPage(
+      list === "links" ? { ...cur, links: order(cur.links) } : list === "services" ? { ...cur, services: order(cur.services) } : { ...cur, offers: order(cur.offers) },
+    );
   };
-  /** Moves a link or an offer; returns the previous order (for Undo) or null when nothing moved. */
+  /** Moves a link, a service or an offer; returns the previous order (for Undo) or null when nothing moved. */
   function moveItem(list: List, id: string, to: number): string[] | null {
     const ids = pageRef.current[list].map((x) => x.id);
     const from = ids.indexOf(id);
@@ -561,7 +682,11 @@ export function MyPageEditor({
   }
   const undoOrder = (list: List, before: string[]) => reorderList(list, (items) => items.slice().sort((a, b) => before.indexOf(a.id) - before.indexOf(b.id)));
   const toastMoved = (list: List, before: string[]) =>
-    notify({ title: list === "links" ? "Link moved" : "Offer moved", timeout: 2400, action: { label: "Undo", onPress: () => undoOrder(list, before) } });
+    notify({
+      title: list === "links" ? "Link moved" : list === "services" ? "Service moved" : "Offer moved",
+      timeout: 2400,
+      action: { label: "Undo", onPress: () => undoOrder(list, before) },
+    });
 
   // ── Reorder by drag (mouse: drag · touch: press and hold) ──────────────
   // Pointer distances are on screen; transforms are in the page's own 375px space (÷ scale).
@@ -665,7 +790,7 @@ export function MyPageEditor({
     const i = pageRef.current[list].findIndex((x) => x.id === id);
     const before = moveItem(list, id, i + (e.key === "ArrowUp" ? -1 : 1));
     if (!before) return;
-    focusSoon(list === "links" ? `[data-edit-link="${id}"]` : `[data-edit-offer="${id}"]`);
+    focusSoon(`[${ITEM_ATTR[list]}="${id}"]`);
     setReorderStatus(`Moved to position ${pageRef.current[list].findIndex((x) => x.id === id) + 1} of ${pageRef.current[list].length}.`);
     toastMoved(list, before);
   }
@@ -890,10 +1015,10 @@ export function MyPageEditor({
             type="button"
             className="lk-bio__oed-img"
             data-filled={o.imageUrl ? "true" : undefined}
-            aria-busy={offerUploading || undefined}
+            aria-busy={imageUploading || undefined}
             aria-label={o.imageUrl ? "Change image" : "Add image"}
             title={o.imageUrl ? "Change image" : "Add image"}
-            onClick={() => !offerUploading && offerFileRef.current?.click()}
+            onClick={() => !imageUploading && imageFileRef.current?.click()}
           >
             {o.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element -- uploads
@@ -901,7 +1026,7 @@ export function MyPageEditor({
             ) : (
               <span className="lk-bio__oed-img-label">
                 <Picture className="lk-icon" />
-                {offerUploading ? "Uploading…" : "Image"}
+                {imageUploading ? "Uploading…" : "Image"}
               </span>
             )}
           </button>
@@ -911,7 +1036,7 @@ export function MyPageEditor({
             </button>
           ) : null}
           {/* Inside the editor, so picking a file doesn't count as a tap outside it. */}
-          <input ref={offerFileRef} type="file" accept="image/*" hidden onChange={(e) => void onOfferImagePicked(o.id, e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+          <input ref={imageFileRef} type="file" accept="image/*" hidden onChange={(e) => void onCardImagePicked("offers", o.id, e.target.files?.[0]).finally(() => (e.target.value = ""))} />
         </div>
         <textarea
           className="lk-bio__led-title lk-bio__led-input"
@@ -1033,6 +1158,146 @@ export function MyPageEditor({
     </button>
   );
 
+  const serviceEditor = (s: PageService, ed: Extract<OpenEditor, { kind: "service" }>) => (
+    <div key={s.id} ref={editorSlotRef} className="lk-bio__offer lk-bio__led lk-bio__oed" data-item data-service-editor={s.id} role="group" aria-label="Edit service" onKeyDown={editorKeyDown}>
+      <div className="lk-bio__oed-top">
+        <div className="lk-bio__oed-imgwrap">
+          <button
+            type="button"
+            className="lk-bio__oed-img"
+            data-filled={s.imageUrl ? "true" : undefined}
+            aria-busy={imageUploading || undefined}
+            aria-label={s.imageUrl ? "Change image" : "Add image"}
+            title={s.imageUrl ? "Change image" : "Add image"}
+            onClick={() => !imageUploading && imageFileRef.current?.click()}
+          >
+            {s.imageUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- uploads
+              <img src={s.imageUrl} alt="" />
+            ) : (
+              <span className="lk-bio__oed-img-label">
+                <Picture className="lk-icon" />
+                {imageUploading ? "Uploading…" : "Image"}
+              </span>
+            )}
+          </button>
+          {s.imageUrl ? (
+            <button type="button" className="lk-bio__photo-x" aria-label="Remove image" title="Remove image" onClick={() => updateService(s.id, { imageUrl: null })}>
+              <Xmark className="lk-icon" />
+            </button>
+          ) : null}
+          {/* Inside the editor, so picking a file doesn't count as a tap outside it. */}
+          <input ref={imageFileRef} type="file" accept="image/*" hidden onChange={(e) => void onCardImagePicked("services", s.id, e.target.files?.[0]).finally(() => (e.target.value = ""))} />
+        </div>
+        <textarea
+          className="lk-bio__led-title lk-bio__led-input"
+          id="se-title"
+          rows={1}
+          maxLength={SERVICE_TITLE_MAX}
+          placeholder="Title"
+          aria-label="Title"
+          aria-describedby="se-err"
+          aria-invalid={ed.error?.field === "title" ? true : undefined}
+          autoComplete="off"
+          value={s.title}
+          onChange={(e) => {
+            updateService(s.id, { title: e.target.value.replace(/\s*\n\s*/g, " ") });
+            if (ed.error?.field === "title") setOpen({ ...ed, error: null });
+          }}
+        />
+      </div>
+      <input
+        className="lk-bio__sed-price lk-bio__led-input"
+        id="se-price"
+        maxLength={SERVICE_PRICE_MAX}
+        placeholder="Price (optional)"
+        aria-label="Price"
+        autoComplete="off"
+        value={s.price}
+        onChange={(e) => updateService(s.id, { price: e.target.value.replace(/\s+/g, " ") })}
+      />
+      <textarea
+        className="lk-bio__oed-desc lk-bio__led-input"
+        id="se-desc"
+        data-multiline
+        rows={1}
+        maxLength={SERVICE_DESCRIPTION_MAX}
+        placeholder="Description (optional)"
+        aria-label="Description"
+        value={s.description}
+        onChange={(e) => updateService(s.id, { description: e.target.value })}
+      />
+      <input
+        className="lk-bio__led-url lk-bio__led-input"
+        id="se-url"
+        value={ed.urlText}
+        placeholder="Link (optional)"
+        aria-label="Link"
+        aria-describedby="se-err"
+        inputMode="url"
+        autoCapitalize="none"
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={ed.error?.field === "url" ? true : undefined}
+        onChange={(e) => setOpen({ ...ed, urlText: e.target.value, error: ed.error?.field === "url" ? null : ed.error })}
+      />
+      <p className="lk-bio__err" id="se-err" role="alert">
+        {ed.error?.message ?? ""}
+      </p>
+      <div className="lk-bio__led-row">
+        <button
+          type="button"
+          className="lk-bio__led-btn"
+          data-le="visible"
+          aria-pressed={s.visible}
+          aria-label="Show on page"
+          title={s.visible ? "Shown on your page" : "Hidden from visitors"}
+          onClick={() => updateService(s.id, { visible: !s.visible })}
+        >
+          {s.visible ? <Eye className="lk-icon" /> : <EyeSlash className="lk-icon" />}
+        </button>
+        <button type="button" className="lk-bio__led-btn" data-le="delete" aria-label="Delete service" title="Delete service" onClick={() => removeService(s.id)}>
+          <TrashBin className="lk-icon" />
+        </button>
+      </div>
+    </div>
+  );
+
+  const serviceButton = (s: PageService) => (
+    <button
+      key={s.id}
+      type="button"
+      className="lk-bio__offer lk-bio__editable"
+      data-item
+      data-edit-service={s.id}
+      data-hidden={s.visible ? undefined : "true"}
+      data-new={s.id === flash ? "true" : undefined}
+      aria-label={`Edit ${s.title.trim() || "service"}${s.visible ? "" : " (hidden)"}`}
+      aria-describedby="service-reorder-hint"
+      onPointerDown={(e) => onItemPointerDown(e, "services", s.id)}
+      onContextMenu={(e) => {
+        if (drag.current && !drag.current.mouse) e.preventDefault();
+      }}
+      onKeyDown={(e) => onItemKeyDown(e, "services", s.id)}
+      onClick={(e) => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          e.preventDefault();
+          return;
+        }
+        openEditor({ kind: "service", id: s.id, before: s, urlText: s.url ? displayUrl(s.url) : "", error: null }, "#se-title");
+      }}
+    >
+      <ServiceCard service={s} />
+      {s.visible ? null : (
+        <span className="lk-bio__offer-flag">
+          <EyeSlash className="lk-icon" />
+          Hidden
+        </span>
+      )}
+    </button>
+  );
+
   const highlightsRow = page.highlights.length ? (
     <ul
       className="lk-bio__stats"
@@ -1092,7 +1357,7 @@ export function MyPageEditor({
   const socialsOpen = open?.kind === "socials";
 
   const addLink = () => openEditor({ kind: "add", value: "", error: null }, "#add-url");
-  // Before the first offer, "+ Add" asks what to add; once there are offers, each tab adds its own kind.
+  // While Services or Offers has no tab yet, "+ Add" on Links asks what to add; otherwise each tab adds its own kind.
   const addControl =
     open?.kind === "add" ? (
       <div ref={editorSlotRef} className="lk-bio__add lk-bio__add--open" data-add-editor onKeyDown={editorKeyDown}>
@@ -1114,7 +1379,7 @@ export function MyPageEditor({
           {open.error ?? ""}
         </p>
       </div>
-    ) : hasOffers ? (
+    ) : hasServices && hasOffers ? (
       canAdd ? (
         <button type="button" className="lk-bio__add" data-edit="add" onClick={addLink}>
           <Plus className="lk-icon" />
@@ -1128,7 +1393,11 @@ export function MyPageEditor({
           Add
         </Dropdown.Trigger>
         <Dropdown.Popover placement="bottom" className="lk-add-menu">
-          <Dropdown.Menu aria-label="Add" disabledKeys={canAdd ? [] : ["link"]} onAction={(key) => (key === "offer" ? addOffer() : addLink())}>
+          <Dropdown.Menu
+            aria-label="Add"
+            disabledKeys={[...(canAdd ? [] : ["link"]), ...(canAddService ? [] : ["service"]), ...(canAddOffer ? [] : ["offer"])]}
+            onAction={(key) => (key === "service" ? addService() : key === "offer" ? addOffer() : addLink())}
+          >
             <Dropdown.Item id="link" textValue="Link">
               <span className="lk-add-menu__icon">
                 <LinkIcon className="lk-icon" aria-hidden />
@@ -1136,6 +1405,15 @@ export function MyPageEditor({
               <span className="lk-add-menu__text">
                 <Label>Link</Label>
                 <Description>Any URL</Description>
+              </span>
+            </Dropdown.Item>
+            <Dropdown.Item id="service" textValue="Service">
+              <span className="lk-add-menu__icon">
+                <Calendar className="lk-icon" aria-hidden />
+              </span>
+              <span className="lk-add-menu__text">
+                <Label>Service</Label>
+                <Description>Something people can book</Description>
               </span>
             </Dropdown.Item>
             <Dropdown.Item id="offer" textValue="Offer">
@@ -1224,7 +1502,7 @@ export function MyPageEditor({
           onPointerCancel={onPointerEnd}
         >
           <PageCard size="canvas" scale={scale} screenRef={screenRef}>
-            <BioShell theme={page.theme} mode="edit" backdrop={page.avatarUrl}>
+            <BioShell theme={page.theme} mode="edit" photo={page.avatarUrl}>
               <div className="lk-bio__head">
                 <div className="lk-bio__photo">
                   <button type="button" className="lk-bio__avatar-wrap" data-edit="photo" aria-label={page.avatarUrl ? "Change photo" : "Add photo"} onClick={() => fileRef.current?.click()}>
@@ -1241,9 +1519,9 @@ export function MyPageEditor({
                 {field("bio", page.bio, "Bio", "Add a short bio", BIO_MAX, "lk-bio__text")}
               </div>
 
-              {hasOffers ? (
+              {tabs.length > 1 ? (
                 <>
-                  <BioSwitch value={shownTab} onChange={switchTab} idBase="ed" />
+                  <BioSwitch tabs={tabs} value={shownTab} onChange={switchTab} idBase="ed" />
                   <div className="lk-bio__panel" id="ed-panel" role="tabpanel" aria-labelledby={`ed-tab-${shownTab}`}>
                     {shownTab === "offers" ? (
                       <>
@@ -1252,6 +1530,18 @@ export function MyPageEditor({
                         </div>
                         {canAddOffer ? (
                           <button type="button" className="lk-bio__add" data-edit="add-offer" onClick={addOffer}>
+                            <Plus className="lk-icon" />
+                            Add
+                          </button>
+                        ) : null}
+                      </>
+                    ) : shownTab === "services" ? (
+                      <>
+                        <div className="lk-bio__offers" data-reorder="services">
+                          {page.services.map((s) => (open?.kind === "service" && open.id === s.id ? serviceEditor(s, open) : serviceButton(s)))}
+                        </div>
+                        {canAddService ? (
+                          <button type="button" className="lk-bio__add" data-edit="add-service" onClick={addService}>
                             <Plus className="lk-icon" />
                             Add
                           </button>
@@ -1374,6 +1664,9 @@ export function MyPageEditor({
       </span>
       <span id="offer-reorder-hint" className="sr-only">
         Opens the offer editor. To reorder, drag it, or press Alt with the up or down arrow.
+      </span>
+      <span id="service-reorder-hint" className="sr-only">
+        Opens the service editor. To reorder, drag it, or press Alt with the up or down arrow.
       </span>
       <span className="sr-only" aria-live="polite">
         {reorderStatus}

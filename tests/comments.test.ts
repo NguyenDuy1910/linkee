@@ -104,10 +104,23 @@ describe("comment threads", () => {
     expect(threadAnswer(t, "studio", now)).toEqual({ answerTo: "leo", commentId: "r1", dm: { kind: "private", commentId: "r1" } });
   });
 
-  it("starts a reply to a replier with their @mention, once", () => {
-    expect(withMention("Thanks!", "leo", "maya")).toBe("@leo Thanks!");
-    expect(withMention("@Leo thanks!", "leo", "maya")).toBe("@Leo thanks!");
-    expect(withMention("Thanks!", "maya", "maya")).toBe("Thanks!");
-    expect(withMention("Thanks!", null, "maya")).toBe("Thanks!");
+  it("answers the comment you clicked Reply on, when it's someone else's in this thread", () => {
+    const t = thread([
+      { id: "root", author: "maya", text: "Love it", h: 5 },
+      { id: "r1", author: "leo", text: "@maya same", h: 3 },
+      { id: "mine", author: "studio", text: "@maya thank you!", h: 2 },
+    ]);
+    expect(threadAnswer(t, "studio", now)).toMatchObject({ answerTo: "maya", commentId: "root" });
+    expect(threadAnswer(t, "studio", now, "r1")).toMatchObject({ answerTo: "leo", commentId: "r1" });
+    expect(threadAnswer(t, "studio", now, "elsewhere")).toMatchObject({ answerTo: "maya", commentId: "root" });
+    expect(threadAnswer(t, "studio", now, "mine")).toMatchObject({ answerTo: "maya", commentId: "root" });
+  });
+
+  it("starts every reply with the @mention of who it answers, once", () => {
+    expect(withMention("Thanks!", "leo")).toBe("@leo Thanks!");
+    expect(withMention("Thanks!", "maya")).toBe("@maya Thanks!");
+    expect(withMention("@Leo thanks!", "leo")).toBe("@Leo thanks!");
+    expect(withMention("@maya Thanks!", "@maya")).toBe("@maya Thanks!");
+    expect(withMention("Thanks!", null)).toBe("Thanks!");
   });
 });

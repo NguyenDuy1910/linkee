@@ -18,6 +18,12 @@ export async function saveReplyDraftAction(convoId: string, text: string, fromAi
   return comments.saveReplyDraft(user.id, convoId, text, fromAi);
 }
 
+/** Reply clicked on a comment in the thread: the box answers that comment from now on. */
+export async function setReplyTargetAction(convoId: string, commentId: string): Promise<Result<Convo>> {
+  const user = await requireUser();
+  return comments.setReplyTarget(user.id, convoId, commentId);
+}
+
 /** Sends the reply box's words: `via` "public" = Post (under the comment), "dm" = DM. */
 export async function sendReplyAction(input: { convoId: string; via: ReplyMode; text: string; fromAi: boolean }): Promise<Result<Convo>> {
   const user = await requireUser();

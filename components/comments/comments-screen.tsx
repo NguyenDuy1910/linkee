@@ -10,6 +10,7 @@ import {
   postAllAction,
   saveReplyDraftAction,
   sendReplyAction,
+  setReplyTargetAction,
   setCategoryAction,
   skipAction,
   unskipAction,
@@ -34,8 +35,10 @@ import type { CommentsScreenProps, ConvoView, PostView } from "./types";
 const PAGE = 20; // waiting threads shown at once; "Show 20 more" reveals the next ones
 type Filter = "ALL" | Category;
 type Box = { text: string; ai: boolean; edited: boolean };
-/** A reply box's words. `key` = the comment it answers, so a new comment starts fresh. */
+/** A reply box's words. `key` = the comment it answers, so a new comment (or Reply on another) starts fresh. */
 type DraftState = Box & { key: string };
+/** Reply clicked on a comment, shown before the server confirms; dropped when a newer comment arrives. */
+type Target = { commentId: string; author: string; last: string };
 type Bulk = { postId: string; phase: "confirm" } | { postId: string; phase: "sending"; done: number; total: number };
 
 const EMPTY: Box = { text: "", ai: false, edited: false };
@@ -45,6 +48,9 @@ function sleep(ms: number): Promise<void> {
   return promise;
 }
 const lastInKey = (c: ConvoView) => [...c.events].reverse().find(isIncoming)?.id ?? c.id;
+const draftKey = (c: ConvoView) => `${lastInKey(c)}:${c.answerCommentId ?? ""}`;
+/** The box's leading @mention, replaced when Reply is clicked on someone else. */
+const LEADING_MENTION = /^\s*@[\w.]+\s*/;
 function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   const next = { ...record };
   delete next[key];
@@ -61,11 +67,11 @@ const shortCaption = (caption: string) => `${caption.split(" ").slice(0, 4).join
 
 /** The box as the server left it (one stored draft per conversation). */
 function fromServer(c: ConvoView): DraftState {
-  return { key: lastInKey(c), ...(c.draft ? { text: c.draft.text, ai: c.draft.fromAi, edited: false } : EMPTY) };
+  return { key: draftKey(c), ...(c.draft ? { text: c.draft.text, ai: c.draft.fromAi, edited: false } : EMPTY) };
 }
 function draftFor(c: ConvoView, drafts: Record<string, DraftState>): DraftState {
   const d = drafts[c.id];
-  return d && d.key === lastInKey(c) ? d : fromServer(c);
+  return d && d.key === draftKey(c) ? d : fromServer(c);
 }
 /** Where to open: the newest post someone is waiting on, otherwise the newest post. */
 function defaultPost(posts: PostView[], convos: ConvoView[]): string | null {
@@ -73,7 +79,12 @@ function defaultPost(posts: PostView[], convos: ConvoView[]): string | null {
 }
 
 export function CommentsScreen(props: CommentsScreenProps) {
-  const { plan, avatarUrl, connections, autoReplyOn, posts, convos, initialPostId, upgradeFor } = props;
+  const { plan, avatarUrl, connections, autoReplyOn, posts, initialPostId, upgradeFor } = props;
+  const [targets, setTargets] = useState<Record<string, Target>>({});
+  const convos = props.convos.map((c) => {
+    const t = targets[c.id];
+    return t && t.last === lastInKey(c) ? { ...c, answerCommentId: t.commentId, answerTo: t.author } : c;
+  });
   const router = useRouter();
   const upgrade = useUpgrade();
   const connect = useConnect();
@@ -383,6 +394,7 @@ export function CommentsScreen(props: CommentsScreenProps) {
     setOpen((s) => toggle(s, id, false));
     setAiErr((s) => without(s, id));
     setStay((s) => toggle(s, id, true));
+    setTargets((t) => without(t, id));
     const c = convoById(id);
     if (c) updateDraft(c, (d) => ({ ...d, ...EMPTY }));
   }
@@ -534,10 +546,34 @@ export function CommentsScreen(props: CommentsScreenProps) {
       setConfirmFor(null);
       newDraft(id, true);
     },
-    onReply(id) {
+    onReply(id, commentId) {
+      const c = convoById(id);
+      const e = c?.events.find((x) => x.id === commentId);
+      if (!c || e?.type !== "COMMENT") return;
       setOpen((s) => toggle(s, id, true));
       setActive(id);
       focusReq.current = { id, target: "box" };
+      const next: ConvoView = { ...c, answerCommentId: commentId, answerTo: e.author };
+      setTargets((t) => ({ ...t, [id]: { commentId, author: e.author, last: lastInKey(c) } }));
+      const cur = draftFor(c, live.current.drafts);
+      const mention = `@${e.author.replace(/^@/, "")} `;
+      const typed = !!cur.text.trim() && (!cur.ai || cur.edited);
+      // Your own words stay; only the @mention in front changes. An untouched AI draft is rewritten for this comment.
+      const box: Box = typed ? { text: mention + cur.text.replace(LEADING_MENTION, ""), ai: false, edited: false } : { text: mention, ai: false, edited: false };
+      streams.current.set(id, (streams.current.get(id) ?? 0) + 1);
+      setDrafts((prev) => ({ ...prev, [id]: { ...box, key: draftKey(next) } }));
+      const redraft = !typed && live.current.aiOn && c.status === "WAITING";
+      if (!redraft) saveLater(id, box);
+      void setReplyTargetAction(id, commentId).then((res) => {
+        if (!mounted.current) return;
+        if (!res.ok) {
+          setTargets((t) => without(t, id));
+          notify({ title: res.error, tone: "danger" });
+          return;
+        }
+        if (redraft) void writeDraft(id);
+        router.refresh();
+      });
     },
     onCatEdit(id) {
       setCatEdit(id);
